@@ -119,8 +119,7 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(installStarterRpc, async ({ templateId, all }) => {
     await ready;
-    const installedIds = await service.installStarter({ templateId, all });
-    return { installedIds };
+    return service.installStarter({ templateId, all });
   });
 
   server.handle(panelWatchSub, async (_input, { push, signal }) => {

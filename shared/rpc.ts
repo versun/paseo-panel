@@ -113,6 +113,7 @@ export const installStarterRpc = defineRpc({
   }),
   output: z.object({
     installedIds: z.array(z.string()),
+    addedIds: z.array(z.string()),
   }),
 });
 

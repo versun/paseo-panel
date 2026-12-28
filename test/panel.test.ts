@@ -13,7 +13,7 @@ import { fetchWidgetDataSource, interpolateStateTemplate, searchLocations } from
 import { PanelService } from "../server/service";
 import { PanelStorage } from "../server/storage";
 import { buildUiGuide } from "../server/ui-guide";
-import { STARTER_WIDGETS } from "../shared/starters";
+import { findUpgradeableStarter, getStarterWidget, STARTER_WIDGETS } from "../shared/starters";
 
 const tmpDirs: string[] = [];
 
@@ -495,5 +495,67 @@ describe("PanelService concurrency, auto-refresh & retry backoff regressions", (
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("installStarter reports addedIds separately from already-installed starters", async () => {
+    const dir = await makeTempDir();
+    const service = new PanelService({ storage: new PanelStorage(dir) });
+    await service.init();
+
+    try {
+      const first = await service.installStarter({ templateId: "pomodoro" });
+      expect(first.installedIds).toEqual(["focus-timer"]);
+      expect(first.addedIds).toEqual(["focus-timer"]);
+
+      const second = await service.installStarter({ templateId: "pomodoro" });
+      expect(second.installedIds).toEqual(["focus-timer"]);
+      expect(second.addedIds).toEqual([]);
+    } finally {
+      service.dispose();
+    }
+  });
+
+  it("host-vitals starter reports GiB memory and upgrades legacy os.freemem() command", async () => {
+    const starter = getStarterWidget("system");
+    expect(starter).toBeDefined();
+    const res = await fetchWidgetDataSource(starter!.source, { allowCommands: true });
+    expect(res.changed).toBe(true);
+    const data = res.data as {
+      memTotalGb: number;
+      memUsedGb: number;
+      memUsedPct: number;
+    };
+    const expectedTotalGiB = Number((os.totalmem() / 1024 ** 3).toFixed(1));
+    expect(data.memTotalGb).toBe(expectedTotalGiB);
+    expect(data.memUsedPct).toBeGreaterThanOrEqual(0);
+    expect(data.memUsedPct).toBeLessThanOrEqual(100);
+
+    const now = new Date().toISOString();
+    const legacyRecord = {
+      id: "host-vitals",
+      title: "Host Vitals",
+      board: "main",
+      size: "small" as const,
+      order: 0,
+      code: starter!.code,
+      compiledCode: "",
+      compiledCss: "",
+      source: {
+        kind: "command" as const,
+        command:
+          'node -e \'const os=require("os");const total=os.totalmem();const free=os.freemem();console.log(JSON.stringify({memTotalGb:Number((total/1e9).toFixed(1))}))\'',
+        format: "json" as const,
+        timeoutMs: 5000,
+      },
+      refreshIntervalSeconds: 30,
+      state: {},
+      lastRefreshedAt: null,
+      lastError: null,
+      compileError: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    expect(findUpgradeableStarter(legacyRecord)?.id).toBe("host-vitals");
+    expect(findUpgradeableStarter({ ...legacyRecord, source: starter!.source })).toBeUndefined();
   });
 });

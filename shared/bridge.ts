@@ -37,6 +37,13 @@ export const HostToFrameMessageSchema = z.discriminatedUnion("type", [
     results: z.array(LocationSearchResultSchema),
     error: z.string().optional(),
   }),
+  z.object({
+    type: z.literal("refresh_done"),
+    id: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal("install_done"),
+  }),
 ]);
 export type HostToFrameMessage = z.infer<typeof HostToFrameMessageSchema>;
 

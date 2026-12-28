@@ -30,8 +30,11 @@ export const panelTranslations = defineTranslations({
       toastRefreshed: "Widget refreshed",
       toastRefreshFailed: "Refresh failed: {{error}}",
       toastRefreshedAll: "Refreshed {{count}} widget(s)",
+      toastRefreshAllFailed: "Failed to refresh {{failed}} widget(s)",
+      toastRefreshedPartial: "Refreshed {{refreshed}} widget(s), {{failed}} failed",
       toastDeleted: "Widget removed",
       toastStarterInstalled: "Starter widget(s) added",
+      toastStarterAlreadyInstalled: "Starter widget(s) already installed",
       settingsAgentSection: "Agent Integration",
       settingsEnableTools: "Enable Panel Agent Tools",
       settingsEnableToolsDesc:
@@ -83,8 +86,11 @@ export const panelTranslations = defineTranslations({
       toastRefreshed: "组件数据已刷新",
       toastRefreshFailed: "刷新失败：{{error}}",
       toastRefreshedAll: "已刷新 {{count}} 个组件",
+      toastRefreshAllFailed: "刷新失败（{{failed}} 个组件）",
+      toastRefreshedPartial: "已刷新 {{refreshed}} 个，{{failed}} 个失败",
       toastDeleted: "组件已删除",
       toastStarterInstalled: "已添加示例组件",
+      toastStarterAlreadyInstalled: "所选示例组件已存在",
       settingsAgentSection: "Agent 集成",
       settingsEnableTools: "启用面板 Agent 工具",
       settingsEnableToolsDesc:
