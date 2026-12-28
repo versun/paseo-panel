@@ -1,0 +1,18 @@
+{
+  "id": "paseo-panel",
+  "name": "Panel",
+  "description": "macOS and iOS style widget dashboard where Paseo agents create and update live HeroUI v3 widgets.",
+  "translations": {
+    "zh-CN": {
+      "name": "组件面板",
+      "description": "仿 macOS / iOS 桌面组件面板，支持让任意 Agent 使用统一的 HeroUI v3 组件体系生成并实时更新天气、股票、监控等桌面小组件"
+    }
+  },
+  "build": [
+    ["npm", "run", "build:runtime"]
+  ],
+  "media": [],
+  "requirements": {
+    "paseo": ">=0.22.4"
+  }
+}

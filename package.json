@@ -1,0 +1,50 @@
+{
+  "name": "paseo-panel",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "macOS and iOS style widget dashboard for Paseo where agents build and update live HeroUI v3 widgets.",
+  "license": "MIT",
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "OVERVIEW.*.md",
+    "index.client.tsx",
+    "index.server.ts",
+    "client/",
+    "server/",
+    "shared/",
+    "runtime/",
+    "scripts/"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build:runtime": "node scripts/build-runtime.mjs",
+    "build": "npm run build:runtime",
+    "typecheck": "tsc --noEmit && tsc -p runtime/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "audit:mobile": "rg -n --glob '!web.ts' \"document\\\\.|window\\\\.|localStorage|navigator\\\\.|<(div|span|p|a|button|input|textarea|select|option|form|label|img|svg|path|canvas|video|audio|ul|ol|li|h[1-6]|table|thead|tbody|tr|td|th|section|article|header|footer|main|nav|aside|pre|code|strong|em|br|hr)[ />]|</[a-z]+>|className=|onClick=\" client/ index.client.tsx; code=$?; if [ $code -eq 1 ]; then echo 'Mobile audit passed: 0 DOM/HTML hits outside client/web.ts'; exit 0; else exit 1; fi"
+  },
+  "dependencies": {
+    "@heroui/react": "^3.2.9",
+    "@heroui/styles": "^3.2.9",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^0.511.0",
+    "react-dom": "19.1.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "0.22.4",
+    "@tanstack/react-query": "^5.90.11",
+    "@types/node": "^22.15.0",
+    "@types/react": "~19.2.0",
+    "@types/react-dom": "~19.2.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "vitest": "^3.2.4",
+    "zod": "^4.4.3"
+  }
+}
