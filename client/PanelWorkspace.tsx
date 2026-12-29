@@ -65,9 +65,15 @@ export function PanelWorkspace({
   const frameRef = useRef<HtmlFrameHandle>(null);
   const frameReadyRef = useRef(false);
   const lastSentFocusRef = useRef<string | null>(null);
+  const inlineErrorSeqRef = useRef(0);
   const [inspectId, setInspectId] = useState<string | null>(null);
   const [codeRevision, setCodeRevision] = useState<number>(0);
   const [inlineError, setInlineError] = useState<string | null>(null);
+
+  const clearInlineError = useCallback(() => {
+    inlineErrorSeqRef.current += 1;
+    setInlineError(null);
+  }, []);
 
   const getSnapshot = useRpc(getSnapshotRpc);
   const getBoardDocument = useRpc(getBoardDocumentRpc);
@@ -106,12 +112,13 @@ export function PanelWorkspace({
       };
 
       if (input.variant !== "error") {
-        setInlineError(null);
+        clearInlineError();
       }
+      const seq = input.variant === "error" ? ++inlineErrorSeqRef.current : 0;
 
       void sendNotification(payload)
         .then((res) => {
-          if (input.variant === "error") {
+          if (input.variant === "error" && inlineErrorSeqRef.current === seq) {
             if (res.status !== "sent") {
               setInlineError(body);
             } else {
@@ -120,12 +127,12 @@ export function PanelWorkspace({
           }
         })
         .catch(() => {
-          if (input.variant === "error") {
+          if (input.variant === "error" && inlineErrorSeqRef.current === seq) {
             setInlineError(body);
           }
         });
     },
-    [sendNotification],
+    [clearInlineError, sendNotification],
   );
 
   const snapshotQuery = useQuery({
@@ -214,7 +221,7 @@ export function PanelWorkspace({
           widgetId: variables.id,
         });
       } else if (res.ok) {
-        setInlineError(null);
+        clearInlineError();
       }
     },
     onError: showMutationError,
@@ -265,14 +272,14 @@ export function PanelWorkspace({
   const setWidgetStateMut = useMutation({
     mutationFn: setWidgetState,
     onSuccess() {
-      setInlineError(null);
+      clearInlineError();
     },
     onError: showMutationError,
   });
   const resizeWidgetMut = useMutation({
     mutationFn: resizeWidget,
     onSuccess() {
-      setInlineError(null);
+      clearInlineError();
       void queryClient.invalidateQueries({ queryKey: ["paseo-panel", "snapshot"] });
     },
     onError: showMutationError,
@@ -280,7 +287,7 @@ export function PanelWorkspace({
   const updateWidgetMetaMut = useMutation({
     mutationFn: updateWidgetMeta,
     onSuccess() {
-      setInlineError(null);
+      clearInlineError();
       void queryClient.invalidateQueries({ queryKey: ["paseo-panel", "snapshot"] });
     },
     onError: showMutationError,
@@ -288,7 +295,7 @@ export function PanelWorkspace({
   const reorderWidgetsMut = useMutation({
     mutationFn: reorderWidgets,
     onSuccess() {
-      setInlineError(null);
+      clearInlineError();
       void queryClient.invalidateQueries({ queryKey: ["paseo-panel", "snapshot"] });
     },
     onError: showMutationError,
@@ -545,7 +552,7 @@ export function PanelWorkspace({
         <Pressable
           accessibilityRole="button"
           onPress={() => {
-            setInlineError(null);
+            clearInlineError();
             void snapshotQuery.refetch();
             if (snapshotQuery.data !== undefined) {
               void documentQuery.refetch();
@@ -609,7 +616,7 @@ export function PanelWorkspace({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t("dismissError")}
-            onPress={() => setInlineError(null)}
+            onPress={clearInlineError}
             hitSlop={8}
             style={styles.errorBannerDismiss}
           >

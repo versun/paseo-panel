@@ -14,7 +14,7 @@ import {
   SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { sendTestNotificationRpc } from "../shared/rpc";
 import type { NotificationSendResult } from "../shared/schema";
@@ -29,6 +29,20 @@ export function PanelSettingsScreen({ theme, layout }: PluginSurfaceProps) {
   const [saveFailed, setSaveFailed] = useState(false);
   const [testResult, setTestResult] = useState<NotificationSendResult | null>(null);
   const [testErrorText, setTestErrorText] = useState<string | null>(null);
+  const testAttemptSeqRef = useRef(0);
+  const notificationsEnabledRef = useRef(true);
+  const notificationsEnabled =
+    settings.status === "ready" ? settings.values.enableNotifications : null;
+
+  useEffect(() => {
+    if (notificationsEnabled === null) return;
+    notificationsEnabledRef.current = notificationsEnabled;
+    if (!notificationsEnabled) {
+      testAttemptSeqRef.current += 1;
+      setTestResult(null);
+      setTestErrorText(null);
+    }
+  }, [notificationsEnabled]);
 
   const testNotificationMut = useMutation({
     mutationFn: () =>
@@ -37,9 +51,13 @@ export function PanelSettingsScreen({ theme, layout }: PluginSurfaceProps) {
         body: t("testNotificationBody"),
       }),
     onMutate() {
+      const seq = ++testAttemptSeqRef.current;
+      setTestResult(null);
       setTestErrorText(null);
+      return seq;
     },
-    onSuccess(res) {
+    onSuccess(res, _variables, seq) {
+      if (testAttemptSeqRef.current !== seq || !notificationsEnabledRef.current) return;
       setTestResult(res);
       if (res.status === "unavailable") {
         setTestErrorText(
@@ -51,7 +69,8 @@ export function PanelSettingsScreen({ theme, layout }: PluginSurfaceProps) {
         setTestErrorText(null);
       }
     },
-    onError(err) {
+    onError(err, _variables, seq) {
+      if (testAttemptSeqRef.current !== seq || !notificationsEnabledRef.current) return;
       setTestResult(null);
       setTestErrorText(err instanceof Error ? err.message : String(err));
     },
@@ -82,11 +101,6 @@ export function PanelSettingsScreen({ theme, layout }: PluginSurfaceProps) {
     const ok = await settings.save({ ...values, ...next }, revision);
     if (!ok) {
       setSaveFailed(true);
-      return;
-    }
-    if (next.enableNotifications === false) {
-      setTestResult(null);
-      setTestErrorText(null);
     }
   };
 
@@ -165,7 +179,7 @@ export function PanelSettingsScreen({ theme, layout }: PluginSurfaceProps) {
           <SettingsAction
             label={t("settingsTestNotification")}
             hint={testStatusHint}
-            error={testErrorText}
+            error={values.enableNotifications ? testErrorText : null}
             actionLabel={
               testNotificationMut.isPending
                 ? t("settingsTestNotificationSending")

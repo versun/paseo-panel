@@ -1171,6 +1171,136 @@ describe("Paseo notifications & declarative daemon alert rules", () => {
     }
   });
 
+  it("falls back to widget.board when sendNotification receives an empty or whitespace board", async () => {
+    const sentInputs: PluginNotificationSendInput[] = [];
+    const mockNotifications: PluginNotifications = {
+      async send(input) {
+        sentInputs.push(input);
+        return { status: "sent", notificationId: `n-board-${sentInputs.length}` };
+      },
+    };
+
+    const dir = await makeTempDir();
+    const service = new PanelService({
+      storage: new PanelStorage(dir),
+      notifications: mockNotifications,
+    });
+    await service.init();
+    try {
+      const widget = await service.createWidget({
+        id: "board-fallback",
+        title: "Board Fallback",
+        board: "work",
+        code: `export default function B() { return null; }`,
+      });
+
+      await service.sendNotification({
+        widgetId: widget.id,
+        board: "",
+        body: "Empty board",
+      });
+      await service.sendNotification({
+        widgetId: widget.id,
+        board: "   ",
+        body: "Whitespace board",
+      });
+      await service.sendNotification({
+        widgetId: widget.id,
+        board: "  ops  ",
+        body: "Explicit board",
+      });
+
+      expect(sentInputs).toHaveLength(3);
+      expect(sentInputs[0]?.open).toMatchObject({
+        type: "screen",
+        screenId: "panel",
+        params: { widgetId: "board-fallback", board: "work" },
+      });
+      expect(sentInputs[0]?.data).toMatchObject({ board: "work" });
+      expect(sentInputs[1]?.open).toMatchObject({
+        type: "screen",
+        screenId: "panel",
+        params: { widgetId: "board-fallback", board: "work" },
+      });
+      expect(sentInputs[1]?.data).toMatchObject({ board: "work" });
+      expect(sentInputs[2]?.open).toMatchObject({
+        type: "screen",
+        screenId: "panel",
+        params: { widgetId: "board-fallback", board: "ops" },
+      });
+      expect(sentInputs[2]?.data).toMatchObject({ board: "ops" });
+    } finally {
+      service.dispose();
+    }
+  });
+
+  it("normalizes widgetId in sendNotification for padded and whitespace-only inputs", async () => {
+    const sentInputs: PluginNotificationSendInput[] = [];
+    const mockNotifications: PluginNotifications = {
+      async send(input) {
+        sentInputs.push(input);
+        return { status: "sent", notificationId: `n-widget-id-${sentInputs.length}` };
+      },
+    };
+
+    const dir = await makeTempDir();
+    const service = new PanelService({
+      storage: new PanelStorage(dir),
+      notifications: mockNotifications,
+    });
+    await service.init();
+    try {
+      const widget = await service.createWidget({
+        id: "trimmed-widget",
+        title: "Trimmed Widget",
+        board: "ops",
+        code: `export default function T() { return null; }`,
+      });
+
+      await service.sendNotification({
+        widgetId: `  ${widget.id}  `,
+        body: "Padded widgetId",
+      });
+      await service.sendNotification({
+        widgetId: "   ",
+        body: "Whitespace-only widgetId",
+      });
+
+      expect(sentInputs).toHaveLength(2);
+      expect(sentInputs[0]).toMatchObject({
+        title: "Trimmed Widget",
+        body: "Padded widgetId",
+        open: {
+          type: "screen",
+          screenId: "panel",
+          params: { widgetId: "trimmed-widget", board: "ops" },
+        },
+        data: {
+          kind: "widget",
+          widgetId: "trimmed-widget",
+          board: "ops",
+        },
+      });
+      expect(sentInputs[1]).toMatchObject({
+        title: "Panel",
+        body: "Whitespace-only widgetId",
+        open: {
+          type: "screen",
+          screenId: "panel",
+        },
+        data: {
+          kind: "host",
+        },
+      });
+      expect(sentInputs[1]?.data?.widgetId).toBeUndefined();
+      if (sentInputs[1]?.open?.type === "screen") {
+        expect(sentInputs[1].open.params).toBeUndefined();
+      }
+    } finally {
+      service.dispose();
+    }
+  });
+
   it("guards client settings error precedence, focus cache race, inline error fallback, and starter NaN thresholds", async () => {
     const workspaceSrc = await fs.readFile(path.resolve("client", "PanelWorkspace.tsx"), "utf8");
     const settingsSrc = await fs.readFile(path.resolve("client", "PanelSettingsScreen.tsx"), "utf8");
@@ -1180,12 +1310,26 @@ describe("Paseo notifications & declarative daemon alert rules", () => {
     expect(workspaceSrc).toContain("snapshotQuery.isFetching");
     expect(workspaceSrc).toContain("documentQuery.isPlaceholderData");
     expect(workspaceSrc).toContain("setInlineError");
+    expect(workspaceSrc).toContain("inlineErrorSeqRef");
+    expect(workspaceSrc).toContain("clearInlineError");
+    expect(workspaceSrc).toContain("inlineErrorSeqRef.current === seq");
 
     expect(settingsSrc).not.toContain("setSaveErrorText(settings.saveError");
     expect(settingsSrc).toContain("settings.saveError");
+    expect(settingsSrc).toContain("testAttemptSeqRef");
+    expect(settingsSrc).toContain("useEffect");
+    expect(settingsSrc).toContain("notificationsEnabledRef.current = notificationsEnabled");
+    expect(settingsSrc).toMatch(/onMutate\(\)\s*\{\s*const seq = \+\+testAttemptSeqRef\.current;\s*setTestResult\(null\);\s*setTestErrorText\(null\);/);
+    expect(settingsSrc).toContain("error={values.enableNotifications ? testErrorText : null}");
 
     expect(startersSrc).toContain("Number.isFinite(rawThreshold)");
     expect(startersSrc).toContain("Number.isFinite(rawMemAlertPct)");
+    expect(startersSrc).toMatch(
+      /commitThreshold\s*=\s*\(\)\s*=>\s*\{\s*const trimmed = thresholdDraft\.trim\(\);\s*const parsed = trimmed \? Number\(trimmed\) : NaN;/,
+    );
+    expect(startersSrc).toMatch(
+      /commitMemThreshold\s*=\s*\(\)\s*=>\s*\{\s*const trimmed = memDraft\.trim\(\);\s*const parsed = trimmed \? Number\(trimmed\) : NaN;/,
+    );
   });
 });
 

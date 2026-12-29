@@ -13,6 +13,7 @@
     "index.server.ts",
     "client/",
     "server/",
+    "!server/assets/**",
     "shared/",
     "runtime/",
     "scripts/",

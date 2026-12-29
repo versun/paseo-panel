@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build runtime
+        run: npm run build:runtime
+
+      - name: Run verification checks
+        run: npm run check
+
+      - name: Verify production install
+        run: |
+          npm ci --omit=dev --ignore-scripts
+          node -e "await import('typescript')"
+
+      - name: Verify runtime build
+        run: npm run build:runtime
+
+      - name: Verify package file list
+        run: |
+          npm pack --dry-run --ignore-scripts
+          npm pack --dry-run --json --ignore-scripts | node -e '
+            const fs = require("node:fs");
+            const pack = JSON.parse(fs.readFileSync(0, "utf8"));
+            const entries = Array.isArray(pack)
+              ? pack
+              : Array.isArray(pack?.files)
+                ? [pack]
+                : Object.values(pack ?? {});
+            const files = entries.flatMap((entry) => entry?.files ?? []).map((f) => f.path);
+            if (files.length === 0) {
+              console.error("Failed to extract packaged file list from npm pack --json output");
+              process.exit(1);
+            }
+            const leaked = files.filter((p) => p.startsWith("server/assets/"));
+            if (leaked.length > 0) {
+              console.error("Unexpected generated asset(s) in package tarball:", leaked);
+              process.exit(1);
+            }
+            console.log(`Verified ${files.length} packaged files (no server/assets/ leaks).`);
+          '

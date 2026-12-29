@@ -687,7 +687,8 @@ export function Settings() {
   }, [alertThresholdPct]);
 
   const commitThreshold = () => {
-    const parsed = Number(thresholdDraft.trim());
+    const trimmed = thresholdDraft.trim();
+    const parsed = trimmed ? Number(trimmed) : NaN;
     if (!Number.isFinite(parsed)) {
       setThresholdDraft(String(alertThresholdPct));
       return;
@@ -1269,7 +1270,8 @@ export function Settings() {
   }, [memAlertPct]);
 
   const commitMemThreshold = () => {
-    const parsed = Number(memDraft.trim());
+    const trimmed = memDraft.trim();
+    const parsed = trimmed ? Number(trimmed) : NaN;
     if (!Number.isFinite(parsed)) {
       setMemDraft(String(memAlertPct));
       return;

@@ -212,9 +212,10 @@ export class PanelService {
     key?: string;
     kind?: "widget" | "alert" | "host" | "test";
   }): Promise<NotificationSendResult> {
-    const widget = input.widgetId ? this.storage.getById(input.widgetId) : undefined;
+    const normalizedWidgetId = input.widgetId?.trim() || undefined;
+    const widget = normalizedWidgetId ? this.storage.getById(normalizedWidgetId) : undefined;
     const title = input.title?.trim() || widget?.title || "Panel";
-    const board = input.board ?? widget?.board;
+    const board = input.board?.trim() || widget?.board;
     return dispatchPaseoNotification(
       this.notifications,
       this.settings.enableNotifications,
@@ -222,10 +223,10 @@ export class PanelService {
         title,
         body: input.body,
         key: input.key,
-        widgetId: widget?.id ?? input.widgetId,
+        widgetId: widget?.id ?? normalizedWidgetId,
         board,
         variant: input.variant,
-        kind: input.kind ?? (input.widgetId ? "widget" : "host"),
+        kind: input.kind ?? (normalizedWidgetId ? "widget" : "host"),
       },
     );
   }

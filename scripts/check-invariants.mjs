@@ -271,8 +271,41 @@ if (ALLOWED_RUNTIME_DEPS) {
 }
 
 if (runtimeDeps.length > 0) {
-  if (!existsSync(join(ROOT, "package-lock.json"))) {
+  const lockfilePath = join(ROOT, "package-lock.json");
+  if (!existsSync(lockfilePath)) {
     fail("packaging", "package.json has runtime dependencies but package-lock.json is missing");
+  } else {
+    const lockfile = JSON.parse(readFileSync(lockfilePath, "utf8"));
+    const lockPackages =
+      lockfile && typeof lockfile.packages === "object" && lockfile.packages !== null
+        ? lockfile.packages
+        : {};
+    const rootPkg = lockPackages[""] ?? {};
+    const lockRootDeps =
+      rootPkg && typeof rootPkg.dependencies === "object" && rootPkg.dependencies !== null
+        ? rootPkg.dependencies
+        : {};
+    for (const dep of runtimeDeps) {
+      if (!Object.prototype.hasOwnProperty.call(lockRootDeps, dep)) {
+        fail(
+          "packaging",
+          `package-lock.json packages[""].dependencies is missing runtime dependency "${dep}" (run npm install --package-lock-only)`,
+        );
+      }
+      const lockEntryKey = `node_modules/${dep}`;
+      const lockEntry = lockPackages[lockEntryKey];
+      if (!lockEntry || typeof lockEntry !== "object") {
+        fail(
+          "packaging",
+          `package-lock.json is missing packages["${lockEntryKey}"] for runtime dependency "${dep}"`,
+        );
+      } else if (lockEntry.dev === true) {
+        fail(
+          "packaging",
+          `package-lock.json marks runtime dependency "${dep}" (packages["${lockEntryKey}"]) as dev: true (run npm install --package-lock-only)`,
+        );
+      }
+    }
   }
   const buildSteps = Array.isArray(pluginJson.build) ? pluginJson.build : [];
   const hasNpmInstallStep = buildSteps.some(
@@ -349,6 +382,7 @@ for (const [lang, tr] of Object.entries(pluginJson.translations ?? {})) {
 }
 
 for (const entry of pkg.files ?? []) {
+  if (entry.startsWith("!")) continue;
   if (!entry.includes("*")) {
     if (!existsSync(join(ROOT, entry))) {
       fail("manifest", `package.json#files entry "${entry}" does not exist on disk`);
