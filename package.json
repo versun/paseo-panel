@@ -1,10 +1,22 @@
 {
   "name": "paseo-panel",
-  "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "macOS and iOS style widget dashboard for Paseo where agents build and update live HeroUI v3 widgets.",
+  "description": "macOS and iOS style widget dashboard for Paseo where agents create, update, and monitor live HeroUI v3 widgets.",
+  "author": "versun",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/versun/paseo-panel.git"
+  },
+  "keywords": [
+    "paseo",
+    "paseo-plugin",
+    "panel",
+    "widgets",
+    "dashboard",
+    "heroui"
+  ],
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",
@@ -17,7 +29,8 @@
     "shared/",
     "runtime/",
     "scripts/",
-    "skills/"
+    "skills/",
+    "assets/"
   ],
   "engines": {
     "node": ">=22.18.0"

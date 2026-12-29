@@ -116,7 +116,7 @@ function fmtTemp(c: number | undefined, unit: "C" | "F") {
 function dayLabel(iso: string, idx: number, isZh: boolean) {
   if (idx === 0) return isZh ? "今天" : "Today";
   const d = new Date(iso + "T00:00:00");
-  return d.toLocaleDateString(isZh ? "zh-CN" : undefined, { weekday: "short" });
+  return d.toLocaleDateString(isZh ? "zh-CN" : "en-US", { weekday: "short" });
 }
 
 export default function WeatherWidget() {
@@ -148,7 +148,7 @@ export default function WeatherWidget() {
   const days = (daily?.time ?? []).slice(0, size === "small" ? 3 : 5);
 
   return (
-    <div className="flex h-full flex-col justify-between gap-3">
+    <div className="flex h-full flex-col justify-between gap-2">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <button
@@ -160,8 +160,8 @@ export default function WeatherWidget() {
             <MapPin className="size-3 text-accent shrink-0" />
             <span className="truncate">{city}</span>
           </button>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-4xl font-semibold tracking-tight tabular-nums text-foreground">
+          <div className="mt-0.5 flex items-baseline gap-2">
+            <span className="text-3xl font-semibold tracking-tight tabular-nums text-foreground">
               {fmtTemp(current.temperature_2m, unit)}
             </span>
             <Chip size="sm" variant="soft" color="accent">
@@ -204,13 +204,13 @@ export default function WeatherWidget() {
               return (
                 <div
                   key={iso}
-                  className="flex flex-col items-center gap-1 rounded-xl bg-surface-secondary/70 px-1 py-1.5"
+                  className="flex flex-col items-center gap-0.5 rounded-xl bg-surface-secondary/70 px-1 py-1"
                 >
-                  <span className="text-[11px] font-medium text-muted">
+                  <span className="text-[10px] font-medium text-muted leading-tight">
                     {dayLabel(iso, idx, isZh)}
                   </span>
-                  <DayIcon className="size-4 text-amber-500" />
-                  <div className="text-[11px] font-semibold tabular-nums text-foreground">
+                  <DayIcon className="size-3.5 text-amber-500" />
+                  <div className="text-[10px] font-semibold tabular-nums text-foreground leading-tight">
                     {fmtTemp(daily.temperature_2m_max?.[idx], unit)}
                     <span className="ml-0.5 font-normal text-muted">
                       {fmtTemp(daily.temperature_2m_min?.[idx], unit)}
