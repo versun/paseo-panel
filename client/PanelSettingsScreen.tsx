@@ -1,3 +1,4 @@
+import type { PluginTheme } from "@getpaseo/plugin";
 import {
   type PluginSurfaceProps,
   useRpc,
@@ -5,7 +6,9 @@ import {
   useTranslation,
 } from "@getpaseo/plugin/client";
 import {
+  Icon,
   Loading,
+  Modal,
   ScrollView,
   SettingsAction,
   SettingsCard,
@@ -21,7 +24,7 @@ import type { NotificationSendResult } from "../shared/schema";
 import { panelSettings, type PanelSettings } from "../shared/settings";
 import { panelTranslations } from "./i18n";
 
-export function PanelSettingsScreen({ theme, layout }: PluginSurfaceProps) {
+export function PanelSettingsContent({ theme }: { theme: PluginTheme }) {
   const { t } = useTranslation(panelTranslations);
   const settings = useSettings(panelSettings);
   const sendTestNotification = useRpc(sendTestNotificationRpc);
@@ -85,10 +88,45 @@ export function PanelSettingsScreen({ theme, layout }: PluginSurfaceProps) {
     { label: t("refresh1h"), value: "3600" },
   ];
 
-  if (settings.status !== "ready") {
+  if (settings.status === "loading") {
     return (
-      <View style={[styles.center, { backgroundColor: theme.colors.surface0 }]}>
+      <View style={styles.stateBox}>
         <Loading />
+      </View>
+    );
+  }
+
+  if (settings.status === "error") {
+    return (
+      <View style={styles.stateBox}>
+        <Text
+          style={{
+            color: theme.colors.statusDanger,
+            fontSize: theme.fontSize?.sm ?? 13,
+          }}
+        >
+          {settings.error}
+        </Text>
+      </View>
+    );
+  }
+
+  if (settings.status === "invalid") {
+    return (
+      <View style={styles.sections}>
+        <SettingsSection title={t("settingsTitle")}>
+          <SettingsCard>
+            <SettingsAction
+              label={t("settingsInvalid")}
+              hint={settings.error}
+              actionLabel={t("settingsReset")}
+              disabled={settings.saving}
+              onPress={() => {
+                void settings.reset();
+              }}
+            />
+          </SettingsCard>
+        </SettingsSection>
       </View>
     );
   }
@@ -138,14 +176,7 @@ export function PanelSettingsScreen({ theme, layout }: PluginSurfaceProps) {
   }
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
-      contentContainerStyle={{
-        padding: layout.compact ? 16 : 24,
-        gap: 20,
-        maxWidth: 720,
-      }}
-    >
+    <View style={styles.sections}>
       {inlineSaveError ? (
         <View
           style={[
@@ -246,16 +277,67 @@ export function PanelSettingsScreen({ theme, layout }: PluginSurfaceProps) {
           />
         </SettingsCard>
       </SettingsSection>
+    </View>
+  );
+}
+
+export function PanelSettingsModal({
+  theme,
+  compact,
+  open,
+  onOpenChange,
+}: {
+  theme: PluginTheme;
+  compact: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { t } = useTranslation(panelTranslations);
+  return (
+    <Modal
+      title={t("settingsModalTitle")}
+      icon={<Icon name="Settings" size={16} color={theme.colors.accent} />}
+      open={open}
+      onOpenChange={onOpenChange}
+    >
+      <Modal.Content
+        style={compact ? undefined : styles.desktopModalBody}
+        contentContainerStyle={[styles.sections, { padding: compact ? 16 : 20 }]}
+      >
+        {open ? <PanelSettingsContent theme={theme} /> : null}
+      </Modal.Content>
+    </Modal>
+  );
+}
+
+export function PanelSettingsScreen({ theme, layout }: PluginSurfaceProps) {
+  return (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
+      contentContainerStyle={[styles.screenContent, { padding: layout.compact ? 16 : 24 }]}
+    >
+      <PanelSettingsContent theme={theme} />
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  center: {
-    flex: 1,
+  stateBox: {
+    minHeight: 180,
     alignItems: "center",
     justifyContent: "center",
     padding: 24,
+  },
+  sections: {
+    gap: 20,
+  },
+  desktopModalBody: {
+    maxHeight: 620,
+  },
+  screenContent: {
+    gap: 20,
+    maxWidth: 720,
+    width: "100%",
   },
   errorBanner: {
     paddingHorizontal: 14,

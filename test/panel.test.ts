@@ -27,6 +27,7 @@ import {
   PANEL_SKILL_PATH,
   stripFrontmatter,
 } from "../server/ui-guide";
+import { FrameToHostMessageSchema } from "../shared/bridge";
 import { computeResizePreview, getWidgetGridSpan, PANEL_GRID_AUTO_FLOW } from "../shared/layout";
 import { sendNotificationRpc } from "../shared/rpc";
 import { DEFAULT_PANEL_SETTINGS, PanelSettingsSchema } from "../shared/settings";
@@ -1457,6 +1458,16 @@ describe("single-source Agent Skill, slim prompt & proactive suggestions", () =>
       expect(resBg).toBeUndefined();
     } finally {
       service.dispose();
+    }
+  });
+});
+
+describe("panel settings button bridge", () => {
+  it("accepts open_settings frame message", () => {
+    const parsed = FrameToHostMessageSchema.safeParse({ type: "open_settings" });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data).toEqual({ type: "open_settings" });
     }
   });
 });

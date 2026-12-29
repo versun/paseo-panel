@@ -7,6 +7,7 @@ export const panelTranslations = defineTranslations({
       screenTitle: "Panel",
       panelTitle: "Panel",
       settingsTitle: "Panel",
+      settingsModalTitle: "Panel Settings",
       actionOpenPanel: "Open Panel",
       actionOpenWorkspacePanel: "Open Panel in Workspace",
       actionOpenSettings: "Panel: Open Settings",
@@ -63,6 +64,8 @@ export const panelTranslations = defineTranslations({
       refresh1h: "Every 1 hour",
       settingsSaved: "Settings saved",
       settingsSaveFailed: "Failed to save settings",
+      settingsInvalid: "Settings are invalid. Reset to restore defaults.",
+      settingsReset: "Reset Defaults",
       settingsNotificationSection: "Notifications",
       settingsEnableNotifications: "Enable Paseo Notifications",
       settingsEnableNotificationsDesc:
@@ -88,6 +91,7 @@ export const panelTranslations = defineTranslations({
       screenTitle: "组件面板",
       panelTitle: "组件面板",
       settingsTitle: "组件面板",
+      settingsModalTitle: "组件面板设置",
       actionOpenPanel: "打开组件面板",
       actionOpenWorkspacePanel: "在工作区打开组件面板",
       actionOpenSettings: "组件面板：打开设置",
@@ -144,6 +148,8 @@ export const panelTranslations = defineTranslations({
       refresh1h: "每 1 小时",
       settingsSaved: "设置已保存",
       settingsSaveFailed: "保存设置失败",
+      settingsInvalid: "设置数据无效，点击恢复默认配置。",
+      settingsReset: "恢复默认",
       settingsNotificationSection: "通知",
       settingsEnableNotifications: "启用 Paseo 通知",
       settingsEnableNotificationsDesc:

@@ -32,6 +32,7 @@ import {
 } from "../shared/rpc";
 import type { PanelSnapshot } from "../shared/schema";
 import { panelTranslations } from "./i18n";
+import { PanelSettingsModal } from "./PanelSettingsScreen";
 import { buildThemeTokens } from "./themeBridge";
 import { openExternal } from "./web";
 import { WidgetInspectModal } from "./WidgetInspectModal";
@@ -67,6 +68,7 @@ export function PanelWorkspace({
   const lastSentFocusRef = useRef<string | null>(null);
   const inlineErrorSeqRef = useRef(0);
   const [inspectId, setInspectId] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [codeRevision, setCodeRevision] = useState<number>(0);
   const [inlineError, setInlineError] = useState<string | null>(null);
 
@@ -440,7 +442,12 @@ export function PanelWorkspace({
           deleteWidgetMut.mutate({ id: msg.id });
           break;
         case "inspect_widget":
+          setSettingsOpen(false);
           setInspectId(msg.id);
+          break;
+        case "open_settings":
+          setInspectId(null);
+          setSettingsOpen(true);
           break;
         case "install_starter":
           installStarterMut.mutate({ templateId: msg.templateId });
@@ -639,6 +646,12 @@ export function PanelWorkspace({
         onClose={() => setInspectId(null)}
         onRefresh={(id) => refreshWidgetMut.mutate({ id })}
         onDelete={(id) => deleteWidgetMut.mutate({ id })}
+      />
+      <PanelSettingsModal
+        theme={theme}
+        compact={compact}
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
       />
     </View>
   );

@@ -2017,6 +2017,16 @@ function BoardApp() {
                 </Button>
               </>
             ) : null}
+
+            <Button
+              size="sm"
+              variant="ghost"
+              isIconOnly
+              aria-label={isZh ? "设置" : "Settings"}
+              onPress={() => postToHost({ type: "open_settings" })}
+            >
+              <Settings className="size-4" />
+            </Button>
           </div>
         </header>
 

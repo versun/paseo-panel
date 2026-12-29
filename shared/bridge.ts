@@ -87,6 +87,7 @@ export const FrameToHostMessageSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("delete_widget"), id: z.string() }),
   z.object({ type: z.literal("inspect_widget"), id: z.string() }),
+  z.object({ type: z.literal("open_settings") }),
   z.object({
     type: z.literal("install_starter"),
     templateId: StarterTemplateIdSchema,
