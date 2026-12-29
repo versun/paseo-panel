@@ -65,6 +65,52 @@ export const WidgetHttpRequestSchema = z.object({
 });
 export type WidgetHttpRequest = z.infer<typeof WidgetHttpRequestSchema>;
 
+export const WIDGET_ALERT_OPERATORS = [
+  "gt",
+  "gte",
+  "lt",
+  "lte",
+  "eq",
+  "neq",
+  "abs_gt",
+  "abs_gte",
+  "contains",
+] as const;
+export const WidgetAlertOperatorSchema = z.enum(WIDGET_ALERT_OPERATORS);
+export type WidgetAlertOperator = z.infer<typeof WidgetAlertOperatorSchema>;
+
+export const WidgetAlertRuleSchema = z.object({
+  id: z.string().min(1).max(64),
+  path: z.string().min(1).max(160),
+  itemKeyField: z.string().min(1).max(64).optional(),
+  op: WidgetAlertOperatorSchema,
+  value: z.union([z.number(), z.string(), z.boolean()]).optional(),
+  valueStateKey: z.string().min(1).max(64).optional(),
+  enabled: z.boolean().optional().default(true),
+  enabledStateKey: z.string().min(1).max(64).optional(),
+  title: z.string().min(1).max(120),
+  body: z.string().min(1).max(400),
+  key: z.string().min(1).max(120).optional(),
+});
+export type WidgetAlertRule = z.infer<typeof WidgetAlertRuleSchema>;
+
+export const NotificationSendStatusSchema = z.enum([
+  "sent",
+  "suppressed",
+  "deduplicated",
+  "rate_limited",
+  "disabled",
+  "unavailable",
+]);
+export type NotificationSendStatus = z.infer<typeof NotificationSendStatusSchema>;
+
+export const NotificationSendResultSchema = z.object({
+  status: NotificationSendStatusSchema,
+  notificationId: z.string().optional(),
+  reason: z.string().optional(),
+});
+export type NotificationSendResult = z.infer<typeof NotificationSendResultSchema>;
+
 export const WidgetDataSourceSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("static"),
@@ -109,6 +155,8 @@ export const WidgetRecordSchema = z.object({
   compiledCss: z.string().default(""),
   source: WidgetDataSourceSchema.default({ kind: "static" }),
   settingsSchema: z.array(WidgetSettingFieldSchema).optional(),
+  alerts: z.array(WidgetAlertRuleSchema).optional(),
+  alertStates: z.record(z.string(), z.boolean()).optional(),
   refreshIntervalSeconds: z.number().int().min(0).max(86400).default(0),
   data: z.unknown().optional(),
   state: z.record(z.string(), z.unknown()).default({}),

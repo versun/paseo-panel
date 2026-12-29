@@ -9,7 +9,17 @@
     }
   },
   "build": [
-    ["npm", "run", "build:runtime"]
+    [
+      "npm",
+      "ci",
+      "--omit=dev",
+      "--ignore-scripts"
+    ],
+    [
+      "npm",
+      "run",
+      "build:runtime"
+    ]
   ],
   "media": [],
   "requirements": {

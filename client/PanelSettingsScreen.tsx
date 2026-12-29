@@ -1,39 +1,61 @@
 import {
   type PluginSurfaceProps,
+  useRpc,
   useSettings,
   useTranslation,
 } from "@getpaseo/plugin/client";
 import {
   Loading,
   ScrollView,
+  SettingsAction,
   SettingsCard,
   SettingsSection,
   SettingsSelect,
   SettingsSwitch,
-  useToast,
 } from "@getpaseo/plugin/client/ui";
-import { useEffect, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
+import { sendTestNotificationRpc } from "../shared/rpc";
+import type { NotificationSendResult } from "../shared/schema";
 import { panelSettings, type PanelSettings } from "../shared/settings";
 import { panelTranslations } from "./i18n";
 
 export function PanelSettingsScreen({ theme, layout }: PluginSurfaceProps) {
   const { t } = useTranslation(panelTranslations);
-  const toast = useToast();
   const settings = useSettings(panelSettings);
-  const [failedSaveCount, setFailedSaveCount] = useState(0);
-  const lastReportedFailureRef = useRef(0);
+  const sendTestNotification = useRpc(sendTestNotificationRpc);
 
-  useEffect(() => {
-    if (failedSaveCount === 0 || failedSaveCount === lastReportedFailureRef.current) {
-      return;
-    }
-    if (settings.saving) {
-      return;
-    }
-    lastReportedFailureRef.current = failedSaveCount;
-    toast.show(settings.saveError || t("settingsSaveFailed"), { variant: "error" });
-  }, [failedSaveCount, settings.saving, settings.saveError, toast, t]);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [testResult, setTestResult] = useState<NotificationSendResult | null>(null);
+  const [testErrorText, setTestErrorText] = useState<string | null>(null);
+
+  const testNotificationMut = useMutation({
+    mutationFn: () =>
+      sendTestNotification({
+        title: t("testNotificationTitle"),
+        body: t("testNotificationBody"),
+      }),
+    onMutate() {
+      setTestErrorText(null);
+    },
+    onSuccess(res) {
+      setTestResult(res);
+      if (res.status === "unavailable") {
+        setTestErrorText(
+          res.reason
+            ? t("settingsTestStatusUnavailableReason", { reason: res.reason })
+            : t("settingsTestStatusUnavailable"),
+        );
+      } else {
+        setTestErrorText(null);
+      }
+    },
+    onError(err) {
+      setTestResult(null);
+      setTestErrorText(err instanceof Error ? err.message : String(err));
+    },
+  });
 
   const refreshOptions = [
     { label: t("refreshManual"), value: "0" },
@@ -56,13 +78,50 @@ export function PanelSettingsScreen({ theme, layout }: PluginSurfaceProps) {
   const revision = settings.revision;
 
   const patch = async (next: Partial<PanelSettings>) => {
+    setSaveFailed(false);
     const ok = await settings.save({ ...values, ...next }, revision);
-    if (ok) {
-      toast.show(t("settingsSaved"), { variant: "success" });
-    } else {
-      setFailedSaveCount((count) => count + 1);
+    if (!ok) {
+      setSaveFailed(true);
+      return;
+    }
+    if (next.enableNotifications === false) {
+      setTestResult(null);
+      setTestErrorText(null);
     }
   };
+
+  const inlineSaveError =
+    !settings.saving && settings.saveError
+      ? settings.saveError
+      : saveFailed
+        ? t("settingsSaveFailed")
+        : null;
+
+  let testStatusHint = values.enableNotifications
+    ? t("settingsTestNotificationDesc")
+    : t("settingsTestNotificationDisabledHint");
+  if (values.enableNotifications && testResult) {
+    switch (testResult.status) {
+      case "sent":
+        testStatusHint = t("settingsTestStatusSent");
+        break;
+      case "suppressed":
+        testStatusHint = t("settingsTestStatusSuppressed");
+        break;
+      case "deduplicated":
+        testStatusHint = t("settingsTestStatusDeduplicated");
+        break;
+      case "rate_limited":
+        testStatusHint = t("settingsTestStatusRateLimited");
+        break;
+      case "disabled":
+        testStatusHint = t("settingsTestNotificationDisabledHint");
+        break;
+      case "unavailable":
+        testStatusHint = t("settingsTestNotificationDesc");
+        break;
+    }
+  }
 
   return (
     <ScrollView
@@ -73,6 +132,53 @@ export function PanelSettingsScreen({ theme, layout }: PluginSurfaceProps) {
         maxWidth: 720,
       }}
     >
+      {inlineSaveError ? (
+        <View
+          style={[
+            styles.errorBanner,
+            {
+              backgroundColor: theme.colors.surface1,
+              borderColor: theme.colors.statusDanger,
+            },
+          ]}
+        >
+          <Text
+            style={{
+              color: theme.colors.statusDanger,
+              fontSize: theme.fontSize?.sm ?? 13,
+            }}
+          >
+            {inlineSaveError}
+          </Text>
+        </View>
+      ) : null}
+
+      <SettingsSection title={t("settingsNotificationSection")}>
+        <SettingsCard>
+          <SettingsSwitch
+            label={t("settingsEnableNotifications")}
+            hint={t("settingsEnableNotificationsDesc")}
+            value={values.enableNotifications}
+            disabled={settings.saving}
+            onValueChange={(enableNotifications) => void patch({ enableNotifications })}
+          />
+          <SettingsAction
+            label={t("settingsTestNotification")}
+            hint={testStatusHint}
+            error={testErrorText}
+            actionLabel={
+              testNotificationMut.isPending
+                ? t("settingsTestNotificationSending")
+                : t("settingsTestNotificationAction")
+            }
+            disabled={
+              !values.enableNotifications || settings.saving || testNotificationMut.isPending
+            }
+            onPress={() => testNotificationMut.mutate()}
+          />
+        </SettingsCard>
+      </SettingsSection>
+
       <SettingsSection title={t("settingsAgentSection")}>
         <SettingsCard>
           <SettingsSwitch
@@ -88,6 +194,19 @@ export function PanelSettingsScreen({ theme, layout }: PluginSurfaceProps) {
             value={values.injectAgentInstructions}
             disabled={settings.saving}
             onValueChange={(injectAgentInstructions) => void patch({ injectAgentInstructions })}
+          />
+          <SettingsSwitch
+            label={t("settingsProactiveSuggestions")}
+            hint={
+              values.enableAgentTools && values.injectAgentInstructions
+                ? t("settingsProactiveSuggestionsDesc")
+                : t("settingsProactiveSuggestionsDisabledHint")
+            }
+            value={values.proactiveSuggestions}
+            disabled={
+              settings.saving || !values.enableAgentTools || !values.injectAgentInstructions
+            }
+            onValueChange={(proactiveSuggestions) => void patch({ proactiveSuggestions })}
           />
         </SettingsCard>
       </SettingsSection>
@@ -123,5 +242,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     padding: 24,
+  },
+  errorBanner: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
   },
 });

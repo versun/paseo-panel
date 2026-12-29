@@ -5,12 +5,13 @@ import {
 } from "@getpaseo/plugin/server";
 import { z } from "zod";
 import {
+  WidgetAlertRuleSchema,
   WidgetDataSourceSchema,
   WidgetSettingFieldSchema,
   WidgetSizeSchema,
 } from "../shared/schema";
 import type { PanelService } from "./service";
-import { buildUiGuide, PANEL_SYSTEM_PROMPT } from "./ui-guide";
+import { buildPanelSystemPrompt, buildUiGuide } from "./ui-guide";
 
 export function createPanelAgentTools(
   service: PanelService,
@@ -75,6 +76,7 @@ export function createPanelAgentTools(
         size: w.size,
         source: w.source,
         settingsSchema: w.settingsSchema,
+        alerts: w.alerts,
         refreshIntervalSeconds: w.refreshIntervalSeconds,
         state: w.state,
         data: w.data,
@@ -94,7 +96,7 @@ export function createPanelAgentTools(
     name: "panel_create_widget",
     title: "Create Panel Widget",
     description:
-      "Create and compile a live HeroUI v3 React TSX widget and place it on the Paseo Panel. Compiles TSX + Tailwind v4 immediately and fetches initial data if a daemon source (http, multi_http, or command) is configured.",
+      "Create and compile a live HeroUI v3 React TSX widget and place it on the Paseo Panel. Call `panel_get_ui_guide` first if you have not loaded the widget authoring guide in this session. Compiles TSX + Tailwind v4 immediately and fetches initial data if a daemon source (http, multi_http, or command) is configured.",
     input: z.object({
       id: z
         .string()
@@ -122,6 +124,12 @@ export function createPanelAgentTools(
         .optional()
         .describe(
           "Optional declarative settings fields (text, number, boolean, select) rendered in the widget's Settings page and bound to persisted widget state. You can also export a custom `export function Settings()` component from `code`.",
+        ),
+      alerts: z
+        .array(WidgetAlertRuleSchema)
+        .optional()
+        .describe(
+          "Optional daemon-evaluated background alert rules (edge-triggered per item). Supports scalar paths (e.g. 'memUsedPct') or array wildcard paths (e.g. '[*].price_change_percentage_24h' with itemKeyField: 'id'), operators (gt, gte, lt, lte, eq, neq, abs_gt, abs_gte, contains), static value or valueStateKey, optional enabledStateKey, and template strings ({{value}}, {{threshold}}, {{item.*}}, {{state.*}}).",
         ),
       refreshIntervalSeconds: z
         .number()
@@ -166,7 +174,7 @@ export function createPanelAgentTools(
     name: "panel_update_widget",
     title: "Update Panel Widget",
     description:
-      "Update an existing widget's HeroUI TSX code, title, size, board, data source, refresh interval, data, or persisted state.",
+      "Update an existing widget's HeroUI TSX code, title, size, board, data source, settings, alerts, refresh interval, data, or persisted state. Call `panel_get_ui_guide` first before major UI edits.",
     input: z.object({
       id: z.string().min(1).describe("Widget ID to update"),
       title: z.string().min(1).max(80).optional(),
@@ -177,6 +185,7 @@ export function createPanelAgentTools(
       code: z.string().min(1).optional(),
       source: WidgetDataSourceSchema.optional(),
       settingsSchema: z.array(WidgetSettingFieldSchema).optional(),
+      alerts: z.array(WidgetAlertRuleSchema).optional(),
       refreshIntervalSeconds: z.number().int().min(0).max(86400).optional(),
       data: z.unknown().optional(),
       state: z.record(z.string(), z.unknown()).optional(),
@@ -264,7 +273,7 @@ export function createPanelAgentTools(
     name: "panel_get_ui_guide",
     title: "Get HeroUI Widget UI Guide",
     description:
-      "Get the unified Paseo Panel HeroUI v3 component guide, @paseo-panel/ui SDK reference, and widget recipes — or pass `component` (e.g. 'card', 'tabs', 'table', 'meter', 'progress-circle', 'switch') to read the exact installed HeroUI v3.2.x component documentation.",
+      "Load the full Paseo Panel skill & HeroUI v3 widget authoring guide (proactive monitoring rules, @paseo-panel/ui SDK, data sources, Settings(), background alerts, and recipes) — or pass `component` (e.g. 'card', 'tabs', 'table', 'meter', 'progress-circle', 'switch') to read the exact installed HeroUI v3.2.x component documentation.",
     input: z.object({
       component: z
         .string()
@@ -307,15 +316,18 @@ export function installPanelAgentHook(
 
     if (!attachTools && !attachPrompt) return;
 
+    const systemPrompt = attachPrompt
+      ? buildPanelSystemPrompt({
+          proactiveSuggestions: settings.proactiveSuggestions && attachTools,
+        })
+      : null;
+
     return {
       ...request,
       ...(attachTools ? { tools: [...request.tools, ...tools] } : {}),
-      ...(attachPrompt
+      ...(systemPrompt
         ? {
-            appendSystemPrompt: [
-              ...(request.appendSystemPrompt ?? []),
-              PANEL_SYSTEM_PROMPT,
-            ],
+            appendSystemPrompt: [...(request.appendSystemPrompt ?? []), systemPrompt],
           }
         : {}),
     };

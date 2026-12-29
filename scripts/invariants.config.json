@@ -1,0 +1,16 @@
+{
+  "webFiles": [
+    "client/web.ts"
+  ],
+  "forbidHardcodedColors": true,
+  "allowedRuntimeDeps": [
+    "@heroui/react",
+    "@heroui/styles",
+    "esbuild",
+    "lucide-react",
+    "react-dom",
+    "tailwindcss",
+    "typescript"
+  ],
+  "requireExactPkgNameMatch": true
+}

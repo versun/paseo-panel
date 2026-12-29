@@ -8,7 +8,6 @@ import {
   HtmlFrame,
   Icon,
   Loading,
-  useToast,
   type HtmlFrameErrorEvent,
   type HtmlFrameHandle,
 } from "@getpaseo/plugin/client/ui";
@@ -27,6 +26,7 @@ import {
   refreshWidgetRpc,
   reorderWidgetsRpc,
   resizeWidgetRpc,
+  sendNotificationRpc,
   setWidgetStateRpc,
   updateWidgetMetaRpc,
 } from "../shared/rpc";
@@ -40,21 +40,34 @@ interface PanelWorkspaceProps {
   theme: PluginTheme;
   compact: boolean;
   isWorkspacePanel?: boolean;
+  focusWidgetId?: string;
+  focusBoard?: string;
+  focusNonce?: string;
+}
+
+function normalizeOptionalText(value: string | undefined, maxLength: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed.slice(0, maxLength) : undefined;
 }
 
 export function PanelWorkspace({
   theme,
   compact,
   isWorkspacePanel = false,
+  focusWidgetId,
+  focusBoard,
+  focusNonce,
 }: PanelWorkspaceProps) {
   const { t, locale } = useTranslation(panelTranslations);
-  const toast = useToast();
   const queryClient = useQueryClient();
 
   const frameRef = useRef<HtmlFrameHandle>(null);
   const frameReadyRef = useRef(false);
+  const lastSentFocusRef = useRef<string | null>(null);
   const [inspectId, setInspectId] = useState<string | null>(null);
   const [codeRevision, setCodeRevision] = useState<number>(0);
+  const [inlineError, setInlineError] = useState<string | null>(null);
 
   const getSnapshot = useRpc(getSnapshotRpc);
   const getBoardDocument = useRpc(getBoardDocumentRpc);
@@ -67,6 +80,53 @@ export function PanelWorkspace({
   const reorderWidgets = useRpc(reorderWidgetsRpc);
   const deleteWidget = useRpc(deleteWidgetRpc);
   const installStarter = useRpc(installStarterRpc);
+  const sendNotification = useRpc(sendNotificationRpc);
+
+  const notifyPaseo = useCallback(
+    (input: {
+      title?: string;
+      body: string;
+      variant?: "info" | "success" | "error";
+      widgetId?: string;
+      board?: string;
+      key?: string;
+    }) => {
+      const title = normalizeOptionalText(input.title, 120);
+      const rawBody = typeof input.body === "string" ? input.body.trim() : "";
+      const body = (rawBody || title || "").slice(0, 500);
+      if (!body) return;
+
+      const payload = {
+        title,
+        body,
+        variant: input.variant,
+        widgetId: normalizeOptionalText(input.widgetId, 64),
+        board: normalizeOptionalText(input.board, 40),
+        key: normalizeOptionalText(input.key, 120),
+      };
+
+      if (input.variant !== "error") {
+        setInlineError(null);
+      }
+
+      void sendNotification(payload)
+        .then((res) => {
+          if (input.variant === "error") {
+            if (res.status !== "sent") {
+              setInlineError(body);
+            } else {
+              setInlineError(null);
+            }
+          }
+        })
+        .catch(() => {
+          if (input.variant === "error") {
+            setInlineError(body);
+          }
+        });
+    },
+    [sendNotification],
+  );
 
   const snapshotQuery = useQuery({
     queryKey: ["paseo-panel", "snapshot"],
@@ -135,16 +195,26 @@ export function PanelWorkspace({
 
   const showMutationError = useCallback(
     (err: unknown) => {
-      toast.show(err instanceof Error ? err.message : String(err), { variant: "error" });
+      notifyPaseo({
+        title: t("pluginTitle"),
+        body: err instanceof Error ? err.message : String(err),
+        variant: "error",
+      });
     },
-    [toast],
+    [notifyPaseo, t],
   );
 
   const refreshWidgetMut = useMutation({
     mutationFn: refreshWidget,
-    onSuccess(res) {
+    onSuccess(res, variables) {
       if (!res.ok && res.error) {
-        toast.show(t("toastRefreshFailed", { error: res.error }), { variant: "error" });
+        notifyPaseo({
+          body: t("toastRefreshFailed", { error: res.error }),
+          variant: "error",
+          widgetId: variables.id,
+        });
+      } else if (res.ok) {
+        setInlineError(null);
       }
     },
     onError: showMutationError,
@@ -162,13 +232,23 @@ export function PanelWorkspace({
     mutationFn: () => refreshAll({}),
     onSuccess(res) {
       if (res.failed > 0 && res.refreshed === 0) {
-        toast.show(t("toastRefreshAllFailed", { failed: res.failed }), { variant: "error" });
+        notifyPaseo({
+          title: t("pluginTitle"),
+          body: t("toastRefreshAllFailed", { failed: res.failed }),
+          variant: "error",
+        });
       } else if (res.failed > 0) {
-        toast.show(t("toastRefreshedPartial", { refreshed: res.refreshed, failed: res.failed }), {
+        notifyPaseo({
+          title: t("pluginTitle"),
+          body: t("toastRefreshedPartial", { refreshed: res.refreshed, failed: res.failed }),
           variant: "error",
         });
       } else {
-        toast.show(t("toastRefreshedAll", { count: res.refreshed }), { variant: "success" });
+        notifyPaseo({
+          title: t("pluginTitle"),
+          body: t("toastRefreshedAll", { count: res.refreshed }),
+          variant: "success",
+        });
       }
     },
     onError: showMutationError,
@@ -184,11 +264,15 @@ export function PanelWorkspace({
 
   const setWidgetStateMut = useMutation({
     mutationFn: setWidgetState,
+    onSuccess() {
+      setInlineError(null);
+    },
     onError: showMutationError,
   });
   const resizeWidgetMut = useMutation({
     mutationFn: resizeWidget,
     onSuccess() {
+      setInlineError(null);
       void queryClient.invalidateQueries({ queryKey: ["paseo-panel", "snapshot"] });
     },
     onError: showMutationError,
@@ -196,6 +280,7 @@ export function PanelWorkspace({
   const updateWidgetMetaMut = useMutation({
     mutationFn: updateWidgetMeta,
     onSuccess() {
+      setInlineError(null);
       void queryClient.invalidateQueries({ queryKey: ["paseo-panel", "snapshot"] });
     },
     onError: showMutationError,
@@ -203,6 +288,7 @@ export function PanelWorkspace({
   const reorderWidgetsMut = useMutation({
     mutationFn: reorderWidgets,
     onSuccess() {
+      setInlineError(null);
       void queryClient.invalidateQueries({ queryKey: ["paseo-panel", "snapshot"] });
     },
     onError: showMutationError,
@@ -210,7 +296,11 @@ export function PanelWorkspace({
   const deleteWidgetMut = useMutation({
     mutationFn: deleteWidget,
     onSuccess() {
-      toast.show(t("toastDeleted"), { variant: "info" });
+      notifyPaseo({
+        title: t("pluginTitle"),
+        body: t("toastDeleted"),
+        variant: "info",
+      });
       void queryClient.invalidateQueries({ queryKey: ["paseo-panel", "snapshot"] });
     },
     onError: showMutationError,
@@ -218,10 +308,21 @@ export function PanelWorkspace({
   const installStarterMut = useMutation({
     mutationFn: installStarter,
     onSuccess(res) {
+      const targetWidgetId = res.addedIds[0] ?? res.installedIds[0];
       if (res.addedIds.length === 0) {
-        toast.show(t("toastStarterAlreadyInstalled"), { variant: "info" });
+        notifyPaseo({
+          title: t("pluginTitle"),
+          body: t("toastStarterAlreadyInstalled"),
+          variant: "info",
+          widgetId: targetWidgetId,
+        });
       } else {
-        toast.show(t("toastStarterInstalled"), { variant: "success" });
+        notifyPaseo({
+          title: t("pluginTitle"),
+          body: t("toastStarterInstalled"),
+          variant: "success",
+          widgetId: targetWidgetId,
+        });
       }
     },
     onError: showMutationError,
@@ -235,6 +336,30 @@ export function PanelWorkspace({
     },
   });
 
+  const postPendingFocus = useCallback(() => {
+    if (!frameReadyRef.current || !snapshotQuery.data || !focusWidgetId) return;
+    if (documentQuery.isPlaceholderData) return;
+    const hasTarget = snapshotQuery.data.widgets.some((w) => w.id === focusWidgetId);
+    if (!hasTarget && snapshotQuery.isFetching) return;
+    const focusKey = `${focusWidgetId}::${focusBoard ?? ""}::${focusNonce ?? ""}`;
+    if (lastSentFocusRef.current === focusKey) return;
+    lastSentFocusRef.current = focusKey;
+    const msg: HostToFrameMessage = {
+      type: "focus_widget",
+      widgetId: focusWidgetId,
+      board: focusBoard,
+      nonce: focusNonce,
+    };
+    frameRef.current?.postMessage(msg);
+  }, [
+    focusWidgetId,
+    focusBoard,
+    focusNonce,
+    snapshotQuery.data,
+    snapshotQuery.isFetching,
+    documentQuery.isPlaceholderData,
+  ]);
+
   // Reset ready flag when HTML document swaps
   const html = documentQuery.data?.html ?? "";
   useEffect(() => {
@@ -245,6 +370,10 @@ export function PanelWorkspace({
     postSync();
   }, [postSync]);
 
+  useEffect(() => {
+    postPendingFocus();
+  }, [postPendingFocus]);
+
   const handleFrameMessage = useCallback(
     (raw: unknown) => {
       const parsed = FrameToHostMessageSchema.safeParse(raw);
@@ -254,6 +383,7 @@ export function PanelWorkspace({
         case "ready":
           frameReadyRef.current = true;
           postSync();
+          postPendingFocus();
           break;
         case "refresh_widget":
           refreshWidgetMut.mutate({ id: msg.id });
@@ -317,12 +447,19 @@ export function PanelWorkspace({
           }
           break;
         case "notify":
-          toast.show(msg.message, { variant: msg.variant ?? "info" });
+          notifyPaseo({
+            title: msg.title,
+            body: msg.message,
+            variant: msg.variant ?? "info",
+            widgetId: msg.widgetId,
+            key: msg.key,
+          });
           break;
       }
     },
     [
       postSync,
+      postPendingFocus,
       refreshWidgetMut,
       refreshAllMut,
       setWidgetStateMut,
@@ -332,17 +469,21 @@ export function PanelWorkspace({
       reorderWidgetsMut,
       deleteWidgetMut,
       installStarterMut,
-      toast,
+      notifyPaseo,
     ],
   );
 
   const handleFrameError = useCallback(
     (event: HtmlFrameErrorEvent) => {
       if (event.type === "script" || event.type === "load") {
-        toast.show(event.message, { variant: "error" });
+        notifyPaseo({
+          title: t("pluginTitle"),
+          body: event.message,
+          variant: "error",
+        });
       }
     },
-    [toast],
+    [notifyPaseo, t],
   );
 
   if (!HtmlFrame) {
@@ -404,6 +545,7 @@ export function PanelWorkspace({
         <Pressable
           accessibilityRole="button"
           onPress={() => {
+            setInlineError(null);
             void snapshotQuery.refetch();
             if (snapshotQuery.data !== undefined) {
               void documentQuery.refetch();
@@ -441,6 +583,40 @@ export function PanelWorkspace({
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.surface0 }]}>
+      {inlineError ? (
+        <View
+          accessibilityRole="alert"
+          style={[
+            styles.errorBanner,
+            {
+              backgroundColor: theme.colors.surface1,
+              borderColor: theme.colors.statusDanger,
+            },
+          ]}
+        >
+          <Icon name="AlertTriangle" size={16} color={theme.colors.statusDanger} />
+          <Text
+            style={[
+              styles.errorBannerText,
+              {
+                color: theme.colors.statusDanger,
+                fontSize: theme.fontSize?.sm ?? 13,
+              },
+            ]}
+          >
+            {inlineError}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("dismissError")}
+            onPress={() => setInlineError(null)}
+            hitSlop={8}
+            style={styles.errorBannerDismiss}
+          >
+            <Icon name="X" size={14} color={theme.colors.foregroundMuted} />
+          </Pressable>
+        </View>
+      ) : null}
       <HtmlFrame
         ref={frameRef}
         html={html}
@@ -478,5 +654,22 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 10,
     borderWidth: 1,
+  },
+  errorBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: 12,
+    marginTop: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  errorBannerText: {
+    flex: 1,
+  },
+  errorBannerDismiss: {
+    padding: 4,
   },
 });

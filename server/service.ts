@@ -1,11 +1,14 @@
+import type { PluginNotifications } from "@getpaseo/plugin/server";
 import {
   normalizeBoardName,
   slugifyWidgetId,
   toWidgetLiveState,
   type LocationSearchResult,
+  type NotificationSendResult,
   type PanelSnapshot,
   type PanelWatchEvent,
   type StarterTemplateId,
+  type WidgetAlertRule,
   type WidgetDataSource,
   type WidgetRecord,
   type WidgetSettingField,
@@ -20,6 +23,11 @@ import {
 import { compileWidgetTsx, TailwindCssCompiler } from "./compiler";
 import { BoardDocumentBuilder } from "./document";
 import { fetchWidgetDataSource, searchLocations } from "./fetcher";
+import {
+  dispatchPaseoNotification,
+  evaluateWidgetAlerts,
+  type EvaluatedWidgetAlert,
+} from "./notifications";
 import { PanelStorage } from "./storage";
 
 export interface CreateWidgetInput {
@@ -32,6 +40,7 @@ export interface CreateWidgetInput {
   code: string;
   source?: WidgetDataSource;
   settingsSchema?: WidgetSettingField[];
+  alerts?: WidgetAlertRule[];
   refreshIntervalSeconds?: number;
   data?: unknown;
   state?: Record<string, unknown>;
@@ -48,6 +57,7 @@ export interface UpdateWidgetInput {
   code?: string;
   source?: WidgetDataSource;
   settingsSchema?: WidgetSettingField[];
+  alerts?: WidgetAlertRule[];
   refreshIntervalSeconds?: number;
   data?: unknown;
   state?: Record<string, unknown>;
@@ -115,6 +125,7 @@ export class PanelService {
   private readonly storage: PanelStorage;
   private readonly tailwind: TailwindCssCompiler;
   private readonly documentBuilder: BoardDocumentBuilder;
+  private readonly notifications?: PluginNotifications;
   private readonly listeners = new Set<(event: PanelWatchEvent) => void>();
   private settings: PanelSettings = DEFAULT_PANEL_SETTINGS;
   private codeRevision = 1;
@@ -130,10 +141,12 @@ export class PanelService {
     storage?: PanelStorage;
     tailwind?: TailwindCssCompiler;
     pluginRoot?: string;
+    notifications?: PluginNotifications;
   }) {
     this.storage = options?.storage ?? new PanelStorage();
     this.tailwind = options?.tailwind ?? new TailwindCssCompiler(options?.pluginRoot);
     this.documentBuilder = new BoardDocumentBuilder(this.tailwind);
+    this.notifications = options?.notifications;
   }
 
   async init(): Promise<void> {
@@ -154,6 +167,7 @@ export class PanelService {
             compileError: null,
             source: upgradedTpl.source,
             settingsSchema: upgradedTpl.settingsSchema,
+            alerts: w.alerts && w.alerts.length > 0 ? w.alerts : upgradedTpl.alerts,
             state: { ...upgradedTpl.initialState, ...w.state },
             updatedAt: new Date().toISOString(),
           };
@@ -187,6 +201,78 @@ export class PanelService {
 
   getSettings(): PanelSettings {
     return this.settings;
+  }
+
+  async sendNotification(input: {
+    title?: string;
+    body: string;
+    variant?: "info" | "success" | "error";
+    widgetId?: string;
+    board?: string;
+    key?: string;
+    kind?: "widget" | "alert" | "host" | "test";
+  }): Promise<NotificationSendResult> {
+    const widget = input.widgetId ? this.storage.getById(input.widgetId) : undefined;
+    const title = input.title?.trim() || widget?.title || "Panel";
+    const board = input.board ?? widget?.board;
+    return dispatchPaseoNotification(
+      this.notifications,
+      this.settings.enableNotifications,
+      {
+        title,
+        body: input.body,
+        key: input.key,
+        widgetId: widget?.id ?? input.widgetId,
+        board,
+        variant: input.variant,
+        kind: input.kind ?? (input.widgetId ? "widget" : "host"),
+      },
+    );
+  }
+
+  async sendTestNotification(input?: {
+    title?: string;
+    body?: string;
+  }): Promise<NotificationSendResult> {
+    const firstWidget = this.storage.getAll()[0];
+    return dispatchPaseoNotification(
+      this.notifications,
+      this.settings.enableNotifications,
+      {
+        title: input?.title?.trim() || "Paseo Panel",
+        body:
+          input?.body?.trim() ||
+          (firstWidget
+            ? `Test notification — tap to focus "${firstWidget.title}"`
+            : "Test notification from Paseo Panel"),
+        widgetId: firstWidget?.id,
+        board: firstWidget?.board,
+        variant: "info",
+        kind: "test",
+      },
+    );
+  }
+
+  private async dispatchTriggeredAlerts(
+    widget: Pick<WidgetRecord, "id" | "board">,
+    alerts: EvaluatedWidgetAlert[],
+  ): Promise<void> {
+    if (this.disposed) return;
+    for (const alert of alerts) {
+      if (this.disposed) return;
+      await dispatchPaseoNotification(
+        this.notifications,
+        this.settings.enableNotifications,
+        {
+          title: alert.title,
+          body: alert.body,
+          key: alert.key,
+          widgetId: widget.id,
+          board: widget.board,
+          kind: "alert",
+        },
+      );
+    }
   }
 
   subscribe(listener: (event: PanelWatchEvent) => void): () => void {
@@ -328,6 +414,8 @@ export class PanelService {
       compiledCss: "",
       source,
       settingsSchema: input.settingsSchema,
+      alerts: input.alerts,
+      alertStates: undefined,
       refreshIntervalSeconds: input.refreshIntervalSeconds ?? defaultInterval,
       data: initialData,
       state: initialState,
@@ -339,12 +427,22 @@ export class PanelService {
       createdByAgentId: input.createdByAgentId,
     };
 
+    const alertEval = evaluateWidgetAlerts(record, {
+      allowTrigger: this.settings.enableNotifications,
+    });
+    if (alertEval.statesChanged) {
+      record.alertStates = alertEval.nextAlertStates;
+    }
+
     if (attemptedInitialFetch) {
       this.lastRefreshAttemptAt.set(record.id, Date.now());
     }
 
     await this.storage.saveAll([...latest, record]);
     this.emit(`widget.created:${record.id}`, true);
+    if (alertEval.triggered.length > 0) {
+      await this.dispatchTriggeredAlerts(record, alertEval.triggered);
+    }
     return record;
   }
 
@@ -446,6 +544,8 @@ export class PanelService {
       source: input.source !== undefined ? input.source : current.source,
       settingsSchema:
         input.settingsSchema !== undefined ? input.settingsSchema : current.settingsSchema,
+      alerts: input.alerts !== undefined ? input.alerts : current.alerts,
+      alertStates: current.alertStates,
       refreshIntervalSeconds:
         input.refreshIntervalSeconds !== undefined
           ? input.refreshIntervalSeconds
@@ -457,9 +557,19 @@ export class PanelService {
       updatedAt: now,
     };
 
+    const alertEval = evaluateWidgetAlerts(updated, {
+      allowTrigger: this.settings.enableNotifications,
+    });
+    if (alertEval.statesChanged) {
+      updated.alertStates = alertEval.nextAlertStates;
+    }
+
     latest[idx] = updated;
     await this.storage.saveAll(latest);
     this.emit(`widget.updated:${updated.id}`, didCodeChange);
+    if (alertEval.triggered.length > 0) {
+      await this.dispatchTriggeredAlerts(updated, alertEval.triggered);
+    }
     return updated;
   }
 
@@ -468,15 +578,25 @@ export class PanelService {
     const idx = widgets.findIndex((w) => w.id === id);
     if (idx < 0) throw new Error(`Widget "${id}" not found.`);
     const now = new Date().toISOString();
-    widgets[idx] = {
+    const nextRecord: WidgetRecord = {
       ...widgets[idx],
       data,
       lastRefreshedAt: now,
       lastError: null,
       updatedAt: now,
     };
+    const alertEval = evaluateWidgetAlerts(nextRecord, {
+      allowTrigger: this.settings.enableNotifications,
+    });
+    if (alertEval.statesChanged) {
+      nextRecord.alertStates = alertEval.nextAlertStates;
+    }
+    widgets[idx] = nextRecord;
     await this.storage.saveAll(widgets);
     this.emit(`widget.data:${id}`, false);
+    if (alertEval.triggered.length > 0) {
+      await this.dispatchTriggeredAlerts(nextRecord, alertEval.triggered);
+    }
     return widgets[idx];
   }
 
@@ -491,9 +611,19 @@ export class PanelService {
       state,
       updatedAt: now,
     };
+    const alertEval = evaluateWidgetAlerts(updated, {
+      allowTrigger: this.settings.enableNotifications,
+    });
+    if (alertEval.statesChanged) {
+      updated.alertStates = alertEval.nextAlertStates;
+    }
     widgets[idx] = updated;
     await this.storage.saveAll(widgets);
     this.emit(`widget.state:${id}`, false);
+
+    if (alertEval.triggered.length > 0) {
+      void this.dispatchTriggeredAlerts(updated, alertEval.triggered).catch(() => {});
+    }
 
     // If the widget's HTTP source interpolates {{state.*}} values and one of them changed, trigger a refresh
     if (referencedStateChanged(updated.source, prev.state, state)) {
@@ -606,15 +736,25 @@ export class PanelService {
       const idx = widgets.findIndex((w) => w.id === id);
       if (idx >= 0) {
         this.lastRefreshAttemptAt.set(id, Date.now());
-        widgets[idx] = {
+        const nextRecord: WidgetRecord = {
           ...widgets[idx],
           data: res.changed ? res.data : widgets[idx].data,
           lastRefreshedAt: now,
           lastError: null,
           updatedAt: now,
         };
+        const alertEval = evaluateWidgetAlerts(nextRecord, {
+          allowTrigger: this.settings.enableNotifications,
+        });
+        if (alertEval.statesChanged) {
+          nextRecord.alertStates = alertEval.nextAlertStates;
+        }
+        widgets[idx] = nextRecord;
         await this.storage.saveAll(widgets);
         this.emit(`widget.refreshed:${id}`, false);
+        if (alertEval.triggered.length > 0) {
+          await this.dispatchTriggeredAlerts(nextRecord, alertEval.triggered);
+        }
       }
       return { ok: true, error: null, lastRefreshedAt: now, data: res.data };
     } catch (err) {
@@ -705,6 +845,8 @@ export class PanelService {
         compiledCss: "",
         source: tpl.source,
         settingsSchema: tpl.settingsSchema,
+        alerts: tpl.alerts,
+        alertStates: undefined,
         refreshIntervalSeconds: tpl.refreshIntervalSeconds,
         data: undefined,
         state: { ...tpl.initialState },

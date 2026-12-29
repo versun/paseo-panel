@@ -44,6 +44,12 @@ export const HostToFrameMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("install_done"),
   }),
+  z.object({
+    type: z.literal("focus_widget"),
+    widgetId: z.string().min(1),
+    board: z.string().optional(),
+    nonce: z.string().optional(),
+  }),
 ]);
 export type HostToFrameMessage = z.infer<typeof HostToFrameMessageSchema>;
 
@@ -91,6 +97,9 @@ export const FrameToHostMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("notify"),
     message: z.string(),
     variant: z.enum(["info", "success", "error"]).optional(),
+    widgetId: z.string().optional(),
+    title: z.string().optional(),
+    key: z.string().optional(),
   }),
 ]);
 export type FrameToHostMessage = z.infer<typeof FrameToHostMessageSchema>;

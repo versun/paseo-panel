@@ -15,6 +15,7 @@ export const panelTranslations = defineTranslations({
       loadingPanel: "Loading widget panel…",
       loadErrorTitle: "Unable to load Panel",
       retry: "Retry",
+      dismissError: "Dismiss error",
       fallbackTitle: "HtmlFrame is required",
       fallbackBody: "Update Paseo to 0.20.0 or newer to render HeroUI Panel widgets.",
       inspectTitle: "Inspect Widget",
@@ -39,9 +40,14 @@ export const panelTranslations = defineTranslations({
       settingsEnableTools: "Enable Panel Agent Tools",
       settingsEnableToolsDesc:
         "Attach panel_* tools so any Paseo agent can create, update, refresh, and delete widgets.",
-      settingsInjectPrompt: "Inject HeroUI Widget Instructions",
+      settingsInjectPrompt: "Inject Panel Agent Guidance",
       settingsInjectPromptDesc:
-        "Add concise HeroUI v3 widget authoring guidance to agent system prompts.",
+        "Add concise Paseo Panel capabilities, tool boundaries, and authoring entrypoints to agent system prompts.",
+      settingsProactiveSuggestions: "Proactively Suggest Monitoring Widgets",
+      settingsProactiveSuggestionsDesc:
+        "Allow agents to briefly offer creating a live Panel widget when you track recurring metrics, prices, PRs, or alerts (always asks first).",
+      settingsProactiveSuggestionsDisabledHint:
+        "Enable both Panel Agent Tools and Panel Agent Guidance above to allow proactive widget suggestions.",
       settingsRuntimeSection: "Data & Refresh",
       settingsEnableCommands: "Allow Command Data Sources",
       settingsEnableCommandsDesc:
@@ -57,6 +63,25 @@ export const panelTranslations = defineTranslations({
       refresh1h: "Every 1 hour",
       settingsSaved: "Settings saved",
       settingsSaveFailed: "Failed to save settings",
+      settingsNotificationSection: "Notifications",
+      settingsEnableNotifications: "Enable Paseo Notifications",
+      settingsEnableNotificationsDesc:
+        "Deliver widget notifications, background alert rules, and panel feedback through Paseo notifications.",
+      settingsTestNotification: "Test Notification",
+      settingsTestNotificationDesc:
+        "Send a test Paseo notification and verify tap-to-focus navigation.",
+      settingsTestNotificationDisabledHint:
+        "Enable Paseo Notifications above before sending a test notification.",
+      settingsTestNotificationAction: "Send Test",
+      settingsTestNotificationSending: "Sending…",
+      settingsTestStatusSent: "Test notification sent.",
+      settingsTestStatusSuppressed: "Notification suppressed because the target is already focused.",
+      settingsTestStatusDeduplicated: "Skipped as deduplicated (a matching key was sent within 60s).",
+      settingsTestStatusRateLimited: "Rate limited by Paseo. Please try again in a moment.",
+      settingsTestStatusUnavailable: "Paseo notifications are unavailable on this daemon.",
+      settingsTestStatusUnavailableReason: "Notification unavailable: {{reason}}",
+      testNotificationTitle: "Paseo Panel",
+      testNotificationBody: "Notifications are working. Tap to jump to your panel.",
     },
     "zh-CN": {
       pluginTitle: "组件面板",
@@ -71,6 +96,7 @@ export const panelTranslations = defineTranslations({
       loadingPanel: "正在加载组件面板…",
       loadErrorTitle: "组件面板加载失败",
       retry: "重试",
+      dismissError: "关闭错误提示",
       fallbackTitle: "需要 HtmlFrame 支持",
       fallbackBody: "请升级 Paseo 到 0.20.0 及以上版本以渲染 HeroUI 桌面组件。",
       inspectTitle: "查看组件详情",
@@ -95,9 +121,14 @@ export const panelTranslations = defineTranslations({
       settingsEnableTools: "启用面板 Agent 工具",
       settingsEnableToolsDesc:
         "向 Paseo Agent 注入 panel_* 工具，使其可以创建、修改、刷新与删除桌面小组件。",
-      settingsInjectPrompt: "注入 HeroUI 组件规范提示词",
+      settingsInjectPrompt: "注入面板 Agent 指引提示词",
       settingsInjectPromptDesc:
-        "在会话系统提示中附带精简的 HeroUI v3 统一组件规范与使用说明。",
+        "在会话系统提示中附带精简的组件面板能力说明、工具边界与开发指南入口。",
+      settingsProactiveSuggestions: "主动提议创建监控组件",
+      settingsProactiveSuggestionsDesc:
+        "当你在对话中持续关注股价、汇率、PR/CI、服务状态或倒计时等实时信息时，允许 Agent 在答完问题后顺便用一句话询问是否创建监控组件（绝不擅自创建）。",
+      settingsProactiveSuggestionsDisabledHint:
+        "请先同时开启上方的「启用面板 Agent 工具」和「注入面板 Agent 指引提示词」。",
       settingsRuntimeSection: "数据与刷新",
       settingsEnableCommands: "允许本地命令数据源",
       settingsEnableCommandsDesc:
@@ -113,6 +144,25 @@ export const panelTranslations = defineTranslations({
       refresh1h: "每 1 小时",
       settingsSaved: "设置已保存",
       settingsSaveFailed: "保存设置失败",
+      settingsNotificationSection: "通知",
+      settingsEnableNotifications: "启用 Paseo 通知",
+      settingsEnableNotificationsDesc:
+        "通过 Paseo 系统通知推送小组件消息、后台数据告警以及面板操作反馈。",
+      settingsTestNotification: "测试通知",
+      settingsTestNotificationDesc:
+        "发送一条测试通知，验证系统推送与点击跳转高亮效果。",
+      settingsTestNotificationDisabledHint:
+        "请先开启上方的「启用 Paseo 通知」总开关后再发送测试通知。",
+      settingsTestNotificationAction: "发送测试通知",
+      settingsTestNotificationSending: "发送中…",
+      settingsTestStatusSent: "测试通知已发送。",
+      settingsTestStatusSuppressed: "当前页面已处于焦点中，通知已被静默抑制。",
+      settingsTestStatusDeduplicated: "60 秒内已发送过相同通知，本次已被去重跳过。",
+      settingsTestStatusRateLimited: "触发 Paseo 通知限流，请稍后再试。",
+      settingsTestStatusUnavailable: "当前 Daemon 暂不支持 Paseo 通知。",
+      settingsTestStatusUnavailableReason: "通知不可用：{{reason}}",
+      testNotificationTitle: "组件面板",
+      testNotificationBody: "Paseo 通知已正常工作，点击即可跳转定位到面板组件。",
     },
   },
 });

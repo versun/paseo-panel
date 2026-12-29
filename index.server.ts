@@ -11,6 +11,8 @@ import {
   refreshWidgetRpc,
   reorderWidgetsRpc,
   resizeWidgetRpc,
+  sendNotificationRpc,
+  sendTestNotificationRpc,
   setWidgetStateRpc,
   updateWidgetMetaRpc,
 } from "./shared/rpc";
@@ -21,7 +23,7 @@ import { PanelService } from "./server/service";
 
 export default function contribute(server: PluginServerContext) {
   const settingsHandle = server.registerSettings(panelSettings);
-  const service = new PanelService();
+  const service = new PanelService({ notifications: server.notifications });
 
   const ready = (async () => {
     const state = await settingsHandle.read().catch(() => null);
@@ -120,6 +122,16 @@ export default function contribute(server: PluginServerContext) {
   server.handle(installStarterRpc, async ({ templateId, all }) => {
     await ready;
     return service.installStarter({ templateId, all });
+  });
+
+  server.handle(sendNotificationRpc, async (input) => {
+    await ready;
+    return service.sendNotification(input);
+  });
+
+  server.handle(sendTestNotificationRpc, async (input) => {
+    await ready;
+    return service.sendTestNotification(input);
   });
 
   server.handle(panelWatchSub, async (_input, { push, signal }) => {

@@ -15,17 +15,20 @@
     "server/",
     "shared/",
     "runtime/",
-    "scripts/"
+    "scripts/",
+    "skills/"
   ],
   "engines": {
-    "node": ">=22.18"
+    "node": ">=22.18.0"
   },
   "scripts": {
     "build:runtime": "node scripts/build-runtime.mjs",
     "build": "npm run build:runtime",
     "typecheck": "tsc --noEmit && tsc -p runtime/tsconfig.json --noEmit",
     "test": "vitest run",
-    "audit:mobile": "rg -n --glob '!web.ts' \"document\\\\.|window\\\\.|localStorage|navigator\\\\.|<(div|span|p|a|button|input|textarea|select|option|form|label|img|svg|path|canvas|video|audio|ul|ol|li|h[1-6]|table|thead|tbody|tr|td|th|section|article|header|footer|main|nav|aside|pre|code|strong|em|br|hr)[ />]|</[a-z]+>|className=|onClick=\" client/ index.client.tsx; code=$?; if [ $code -eq 1 ]; then echo 'Mobile audit passed: 0 DOM/HTML hits outside client/web.ts'; exit 0; else exit 1; fi"
+    "audit:mobile": "node ./scripts/check-invariants.mjs --only=mobile",
+    "lint": "node ./scripts/check-invariants.mjs",
+    "check": "npm run typecheck && npm run lint && npm test"
   },
   "dependencies": {
     "@heroui/react": "^3.2.9",

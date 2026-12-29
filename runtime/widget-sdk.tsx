@@ -5,6 +5,11 @@ import { resolveIcon } from "./icons";
 
 export type { LocationSearchResult };
 
+export interface WidgetNotifyOptions {
+  title?: string;
+  key?: string;
+}
+
 export interface WidgetRuntimeContextValue<
   TData = unknown,
   TState extends Record<string, unknown> = Record<string, unknown>,
@@ -28,7 +33,11 @@ export interface WidgetRuntimeContextValue<
   openSettings: () => void;
   searchLocation: (query: string) => Promise<LocationSearchResult[]>;
   openUrl: (url: string) => void;
-  notify: (message: string, variant?: "info" | "success" | "error") => void;
+  notify: (
+    message: string,
+    variant?: "info" | "success" | "error",
+    options?: WidgetNotifyOptions,
+  ) => void;
 }
 
 const WidgetRuntimeContext =

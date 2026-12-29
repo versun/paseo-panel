@@ -2,6 +2,7 @@ import { defineRpc, defineSubscription } from "@getpaseo/plugin";
 import { z } from "zod";
 import {
   LocationSearchResultSchema,
+  NotificationSendResultSchema,
   PanelSnapshotSchema,
   PanelWatchEventSchema,
   StarterTemplateIdSchema,
@@ -115,6 +116,30 @@ export const installStarterRpc = defineRpc({
     installedIds: z.array(z.string()),
     addedIds: z.array(z.string()),
   }),
+});
+
+export const sendNotificationRpc = defineRpc({
+  name: "panel.notify",
+  input: z.object({
+    title: z.string().max(240).optional(),
+    body: z.string().min(1).max(2000),
+    variant: z.enum(["info", "success", "error"]).optional(),
+    widgetId: z.string().max(64).optional(),
+    board: z.string().max(40).optional(),
+    key: z.string().max(240).optional(),
+  }),
+  output: NotificationSendResultSchema,
+});
+
+export const sendTestNotificationRpc = defineRpc({
+  name: "panel.notify_test",
+  input: z
+    .object({
+      title: z.string().min(1).max(120).optional(),
+      body: z.string().min(1).max(500).optional(),
+    })
+    .default({}),
+  output: NotificationSendResultSchema,
 });
 
 export const panelWatchSub = defineSubscription({

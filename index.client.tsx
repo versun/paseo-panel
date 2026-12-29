@@ -10,8 +10,22 @@ import { PanelSettingsScreen } from "./client/PanelSettingsScreen";
 import { PanelWorkspace } from "./client/PanelWorkspace";
 
 export default function contribute(client: PluginClientContext) {
-  function PanelScreen({ theme, layout }: PluginScreenProps) {
-    return <PanelWorkspace theme={theme} compact={layout.compact} />;
+  function PanelScreen({ theme, layout, params }: PluginScreenProps) {
+    const focusWidgetId =
+      typeof params.widgetId === "string" && params.widgetId ? params.widgetId : undefined;
+    const focusBoard =
+      typeof params.board === "string" && params.board ? params.board : undefined;
+    const focusNonce =
+      typeof params.focusNonce === "string" && params.focusNonce ? params.focusNonce : undefined;
+    return (
+      <PanelWorkspace
+        theme={theme}
+        compact={layout.compact}
+        focusWidgetId={focusWidgetId}
+        focusBoard={focusBoard}
+        focusNonce={focusNonce}
+      />
+    );
   }
 
   function PanelSidebarItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
@@ -107,6 +121,23 @@ export default function contribute(client: PluginClientContext) {
         );
       },
     }),
+    ...(typeof client.onNotificationOpen === "function"
+      ? [
+          client.onNotificationOpen(({ event, openScreen }) => {
+            const data = event.data ?? {};
+            const widgetId =
+              typeof data.widgetId === "string" && data.widgetId ? data.widgetId : undefined;
+            const board =
+              typeof data.board === "string" && data.board ? data.board : undefined;
+            const params: Record<string, string> = {
+              focusNonce: event.notificationId || String(Date.now()),
+            };
+            if (widgetId) params.widgetId = widgetId;
+            if (board) params.board = board;
+            openScreen({ screenId: "panel", params });
+          }),
+        ]
+      : []),
   ];
 
   return () => {

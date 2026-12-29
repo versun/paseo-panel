@@ -32,6 +32,7 @@ import {
   X,
 } from "lucide-react";
 import type { FrameToHostMessage, HostToFrameMessage, PanelThemeTokens } from "../shared/bridge";
+import { computeResizePreview, PANEL_GRID_AUTO_FLOW } from "../shared/layout";
 import type {
   LocationSearchResult,
   PanelSnapshot,
@@ -274,19 +275,21 @@ interface ResizeVisualState {
   originTop: number;
   currentWidth: number;
   currentHeight: number;
+  snappedWidth: number;
+  snappedHeight: number;
   previewSize: WidgetSize;
   initialSize: WidgetSize;
 }
 
 interface WidgetTileProps {
   widget: WidgetLiveState;
-  effectiveSize: WidgetSize;
   narrow: boolean;
   editMode: boolean;
   isDark: boolean;
   locale: string;
   isZh: boolean;
   isRefreshing: boolean;
+  isHighlighted: boolean;
   dragVisual: DragVisualState | null;
   isResizing: boolean;
   registerTileRef: (id: string, el: HTMLDivElement | null) => void;
@@ -303,13 +306,13 @@ interface WidgetTileProps {
 
 function WidgetTile({
   widget,
-  effectiveSize,
   narrow,
   editMode,
   isDark,
   locale,
   isZh,
   isRefreshing,
+  isHighlighted,
   dragVisual,
   isResizing,
   registerTileRef,
@@ -351,7 +354,7 @@ function WidgetTile({
       title: widget.title,
       description: widget.description,
       icon: widget.icon,
-      size: effectiveSize,
+      size: widget.size,
       data: widget.data,
       state: widget.state,
       setState,
@@ -364,12 +367,22 @@ function WidgetTile({
       openSettings: onOpenSettings,
       searchLocation: onSearchLocation,
       openUrl: (url: string) => postToHost({ type: "open_url", url }),
-      notify: (message: string, variant?: "info" | "success" | "error") =>
-        postToHost({ type: "notify", message, variant }),
+      notify: (
+        message: string,
+        variant?: "info" | "success" | "error",
+        options?: WidgetSdk.WidgetNotifyOptions,
+      ) =>
+        postToHost({
+          type: "notify",
+          message,
+          variant,
+          widgetId: widget.id,
+          title: options?.title,
+          key: options?.key,
+        }),
     }),
     [
       widget,
-      effectiveSize,
       setState,
       onRefresh,
       isRefreshing,
@@ -411,7 +424,7 @@ function WidgetTile({
     <div
       ref={(el) => registerTileRef(widget.id, el)}
       onPointerDown={handleCardPointerDown}
-      className={`group relative ${sizeGridClass(effectiveSize, narrow)} min-w-0 min-h-0 ${
+      className={`group relative ${sizeGridClass(widget.size, narrow)} min-w-0 min-h-0 ${
         editMode ? "select-none touch-none cursor-grab active:cursor-grabbing" : ""
       }`}
     >
@@ -427,11 +440,16 @@ function WidgetTile({
             ? "border-accent ring-2 ring-accent/60 transition-none"
             : isResizing
               ? "border-accent ring-2 ring-accent/50 transition-all duration-150"
-              : editMode
-                ? "border-border/80 ring-1 ring-accent/50 transition-all duration-200"
-                : "border-border/80 hover:border-border hover:shadow-md transition-all duration-200"
+              : isHighlighted
+                ? "border-accent ring-2 ring-accent shadow-lg transition-all duration-300"
+                : editMode
+                  ? "border-border/80 ring-1 ring-accent/50 transition-all duration-200"
+                  : "border-border/80 hover:border-border hover:shadow-md transition-all duration-200"
         }`}
       >
+        {isHighlighted ? (
+          <div className="pointer-events-none absolute inset-0 z-30 rounded-[22px] ring-2 ring-accent animate-pulse" />
+        ) : null}
         {/* Top-left subtle drag handle */}
         <button
           type="button"
@@ -490,13 +508,13 @@ function WidgetTile({
             type="button"
             title={
               isZh
-                ? `尺寸：${sizeDisplayLabel(effectiveSize, true)}（点击切换，或拖动右下角缩放）`
-                : `Size: ${sizeDisplayLabel(effectiveSize, false)} (click to cycle, or drag bottom-right corner)`
+                ? `尺寸：${sizeDisplayLabel(widget.size, true)}（点击切换，或拖动右下角缩放）`
+                : `Size: ${sizeDisplayLabel(widget.size, false)} (click to cycle, or drag bottom-right corner)`
             }
-            onClick={() => onResize(nextSize(effectiveSize))}
+            onClick={() => onResize(nextSize(widget.size))}
             className="flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-[10px] font-semibold text-muted hover:bg-surface-secondary hover:text-foreground transition-colors cursor-pointer"
           >
-            {SIZE_SHORT[effectiveSize]}
+            {SIZE_SHORT[widget.size]}
           </button>
           {editMode ? (
             <>
@@ -916,8 +934,19 @@ function WidgetSettingsSheet({
       openSettings: () => {},
       searchLocation: onSearchLocation,
       openUrl: (url: string) => postToHost({ type: "open_url", url }),
-      notify: (message: string, variant?: "info" | "success" | "error") =>
-        postToHost({ type: "notify", message, variant }),
+      notify: (
+        message: string,
+        variant?: "info" | "success" | "error",
+        options?: WidgetSdk.WidgetNotifyOptions,
+      ) =>
+        postToHost({
+          type: "notify",
+          message,
+          variant,
+          widgetId: widget.id,
+          title: options?.title,
+          key: options?.key,
+        }),
     }),
     [widget, setState, onRefresh, isRefreshing, isDark, locale, onSearchLocation],
   );
@@ -1254,6 +1283,12 @@ function BoardApp() {
   const [editMode, setEditMode] = React.useState<boolean>(false);
   const [showPicker, setShowPicker] = React.useState<boolean>(false);
   const [settingsWidgetId, setSettingsWidgetId] = React.useState<string | null>(null);
+  const [highlightedWidgetId, setHighlightedWidgetId] = React.useState<string | null>(null);
+  const [pendingFocus, setPendingFocus] = React.useState<{
+    widgetId: string;
+    board?: string;
+    nonce: string;
+  } | null>(null);
   const [installing, setInstalling] = React.useState<boolean>(false);
   const [refreshingIds, setRefreshingIds] = React.useState<Record<string, boolean>>({});
   const [viewportWidth, setViewportWidth] = React.useState<number>(() => window.innerWidth);
@@ -1266,6 +1301,7 @@ function BoardApp() {
   const gridRef = React.useRef<HTMLDivElement | null>(null);
   const tileRefs = React.useRef<Map<string, HTMLDivElement>>(new Map());
   const draftOrderRef = React.useRef<string[] | null>(null);
+  const activeInteractionRef = React.useRef<"drag" | "resize" | null>(null);
   const suppressClickUntilRef = React.useRef<number>(0);
 
   // Pending daemon geocode promises
@@ -1283,6 +1319,8 @@ function BoardApp() {
   const SAFETY_TIMEOUT_MS = 15_000;
   const refreshTimersRef = React.useRef<Map<string, number>>(new Map());
   const installTimerRef = React.useRef<number | null>(null);
+  const highlightTimerRef = React.useRef<number | null>(null);
+  const focusScrollFrameRef = React.useRef<number | null>(null);
 
   const clearRefreshTimers = React.useCallback(() => {
     for (const timer of refreshTimersRef.current.values()) {
@@ -1317,6 +1355,14 @@ function BoardApp() {
     return () => {
       clearRefreshTimers();
       clearInstallTimer();
+      if (highlightTimerRef.current !== null) {
+        window.clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
+      }
+      if (focusScrollFrameRef.current !== null) {
+        window.cancelAnimationFrame(focusScrollFrameRef.current);
+        focusScrollFrameRef.current = null;
+      }
       for (const entry of pendingGeocodeRef.current.values()) {
         window.clearTimeout(entry.timer);
       }
@@ -1386,6 +1432,14 @@ function BoardApp() {
         setInstalling(false);
         return;
       }
+      if (msg.type === "focus_widget") {
+        setPendingFocus({
+          widgetId: msg.widgetId,
+          board: msg.board,
+          nonce: msg.nonce ?? String(Date.now()),
+        });
+        return;
+      }
       if (msg.type === "geocode_result") {
         const entry = pendingGeocodeRef.current.get(msg.requestId);
         if (entry) {
@@ -1415,6 +1469,46 @@ function BoardApp() {
 
   const boards = snapshot.boards.length > 0 ? snapshot.boards : ["main"];
   const effectiveBoard = boards.includes(activeBoard) ? activeBoard : boards[0];
+
+  React.useEffect(() => {
+    if (!pendingFocus) return;
+    const targetWidget = snapshot.widgets.find((w) => w.id === pendingFocus.widgetId);
+    if (!targetWidget) {
+      if (pendingFocus.board && boards.includes(pendingFocus.board)) {
+        setActiveBoard(pendingFocus.board);
+      }
+      setPendingFocus(null);
+      return;
+    }
+
+    setShowPicker(false);
+    setSettingsWidgetId(null);
+    if (effectiveBoard !== targetWidget.board) {
+      setActiveBoard(targetWidget.board);
+      return;
+    }
+
+    setHighlightedWidgetId(targetWidget.id);
+    if (highlightTimerRef.current !== null) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      highlightTimerRef.current = null;
+      setHighlightedWidgetId((curr) => (curr === targetWidget.id ? null : curr));
+    }, 3200);
+
+    if (focusScrollFrameRef.current !== null) {
+      window.cancelAnimationFrame(focusScrollFrameRef.current);
+    }
+    focusScrollFrameRef.current = window.requestAnimationFrame(() => {
+      focusScrollFrameRef.current = null;
+      const el = tileRefs.current.get(targetWidget.id);
+      if (el && typeof el.scrollIntoView === "function") {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    });
+    setPendingFocus(null);
+  }, [pendingFocus, snapshot.widgets, boards, effectiveBoard]);
 
   const sortedBoardWidgets = React.useMemo(
     () =>
@@ -1581,9 +1675,10 @@ function BoardApp() {
   // Mouse / Pointer Drag-to-Reposition
   const handleStartDrag = React.useCallback(
     (widgetId: string, startEvent: React.PointerEvent, fromHandle: boolean) => {
-      if (settingsWidgetId || resizeVisual) return;
+      if (settingsWidgetId || resizeVisual || activeInteractionRef.current !== null) return;
       const tileEl = tileRefs.current.get(widgetId);
       if (!tileEl) return;
+      activeInteractionRef.current = "drag";
       const pointerId = startEvent.pointerId;
       const captureTarget = startEvent.currentTarget as HTMLElement | null;
       const rect = tileEl.getBoundingClientRect();
@@ -1597,6 +1692,9 @@ function BoardApp() {
       let lastSwapTime = 0;
 
       const cleanup = () => {
+        if (activeInteractionRef.current === "drag") {
+          activeInteractionRef.current = null;
+        }
         window.removeEventListener("pointermove", onPointerMove);
         window.removeEventListener("pointerup", onPointerUp);
         window.removeEventListener("pointercancel", onCancel);
@@ -1718,11 +1816,12 @@ function BoardApp() {
   // Mouse / Pointer Drag-to-Resize
   const handleStartResize = React.useCallback(
     (widget: WidgetLiveState, startEvent: React.PointerEvent) => {
-      if (settingsWidgetId || dragVisual) return;
+      if (settingsWidgetId || dragVisual || activeInteractionRef.current !== null) return;
       const tileEl = tileRefs.current.get(widget.id);
       const gridEl = gridRef.current;
       if (!tileEl || !gridEl) return;
 
+      activeInteractionRef.current = "resize";
       startEvent.preventDefault();
       const pointerId = startEvent.pointerId;
       const captureTarget = startEvent.currentTarget as HTMLElement | null;
@@ -1732,9 +1831,6 @@ function BoardApp() {
         // Ignore pointer capture errors
       }
       const startRect = tileEl.getBoundingClientRect();
-      const gridRect = gridEl.getBoundingClientRect();
-      const unitW = Math.max(80, (gridRect.width - gridGap * (gridCols - 1)) / gridCols);
-      const unitH = rowHeight;
 
       document.body.style.userSelect = "none";
       document.body.style.cursor = "nwse-resize";
@@ -1747,16 +1843,22 @@ function BoardApp() {
         originTop: startRect.top,
         currentWidth: startRect.width,
         currentHeight: startRect.height,
+        snappedWidth: startRect.width,
+        snappedHeight: startRect.height,
         previewSize: widget.size,
         initialSize: widget.size,
       });
 
       const cleanup = () => {
+        if (activeInteractionRef.current === "resize") {
+          activeInteractionRef.current = null;
+        }
         window.removeEventListener("pointermove", onPointerMove);
         window.removeEventListener("pointerup", onPointerUp);
         window.removeEventListener("pointercancel", onCancel);
         window.removeEventListener("keydown", onKeyDown);
         window.removeEventListener("blur", onPointerUp);
+        window.removeEventListener("scroll", onScroll);
         try {
           if (captureTarget?.hasPointerCapture?.(pointerId)) {
             captureTarget.releasePointerCapture(pointerId);
@@ -1777,36 +1879,41 @@ function BoardApp() {
         setResizeVisual(null);
       };
 
+      const onScroll = () => {
+        const liveRect = tileEl.getBoundingClientRect();
+        setResizeVisual((prev) =>
+          prev
+            ? {
+                ...prev,
+                originLeft: liveRect.left,
+                originTop: liveRect.top,
+              }
+            : null,
+        );
+      };
+
       const onPointerMove = (e: PointerEvent) => {
         if (e.pointerType === "mouse" && (e.buttons & 1) === 0) {
           onPointerUp();
           return;
         }
-        const rawW = Math.max(unitW * 0.65, Math.min(gridRect.width, e.clientX - startRect.left + 8));
-        const rawH = Math.max(unitH * 0.65, Math.min(unitH * 2.35 + gridGap, e.clientY - startRect.top + 8));
+        const liveRect = tileEl.getBoundingClientRect();
+        const liveGridRect = gridEl.getBoundingClientRect();
+        const preview = computeResizePreview({
+          tileRect: liveRect,
+          gridWidth: liveGridRect.width,
+          viewportWidth: window.innerWidth,
+          gridCols,
+          rowHeight,
+          gridGap,
+          clientX: e.clientX,
+          clientY: e.clientY,
+        });
 
-        const colRatio = rawW / (unitW + gridGap);
-        const rowRatio = rawH / (unitH + gridGap);
-
-        let next: WidgetSize;
-        if (gridCols >= 4 && colRatio >= 2.35 && rowRatio < 1.65) {
-          next = "wide";
-        } else if (rowRatio >= 1.38) {
-          next = "large";
-        } else if (colRatio >= 1.32) {
-          next = "medium";
-        } else {
-          next = "small";
-        }
-
-        latestSize = next;
+        latestSize = preview.previewSize;
         setResizeVisual({
           widgetId: widget.id,
-          originLeft: startRect.left,
-          originTop: startRect.top,
-          currentWidth: rawW,
-          currentHeight: rawH,
-          previewSize: next,
+          ...preview,
           initialSize: widget.size,
         });
       };
@@ -1825,6 +1932,7 @@ function BoardApp() {
       window.addEventListener("pointercancel", onCancel);
       window.addEventListener("keydown", onKeyDown);
       window.addEventListener("blur", onPointerUp);
+      window.addEventListener("scroll", onScroll, { passive: true });
     },
     [settingsWidgetId, dragVisual, gridCols, rowHeight, gridGap, handleResizeWidget],
   );
@@ -2059,23 +2167,22 @@ function BoardApp() {
             className={`grid gap-3.5 ${narrow ? "grid-cols-2" : "grid-cols-2 md:grid-cols-4"}`}
             style={{
               gridAutoRows: `${rowHeight}px`,
-              gridAutoFlow: "dense",
+              gridAutoFlow: PANEL_GRID_AUTO_FLOW,
             }}
           >
             {displayedWidgets.map((widget) => {
               const isResizing = resizeVisual?.widgetId === widget.id;
-              const effectiveSize = isResizing ? resizeVisual.previewSize : widget.size;
               return (
                 <WidgetTile
                   key={widget.id}
                   widget={widget}
-                  effectiveSize={effectiveSize}
                   narrow={narrow}
                   editMode={editMode}
                   isDark={isDark}
                   locale={locale}
                   isZh={isZh}
                   isRefreshing={Boolean(refreshingIds[widget.id])}
+                  isHighlighted={highlightedWidgetId === widget.id}
                   dragVisual={dragVisual}
                   isResizing={isResizing}
                   registerTileRef={registerTileRef}
@@ -2095,21 +2202,32 @@ function BoardApp() {
         )}
       </div>
 
-      {/* Live drag-to-resize rubber-band overlay */}
+      {/* Live drag-to-resize preview overlay (grid layout stays stationary until release) */}
       {resizeVisual ? (
-        <div
-          className="fixed z-50 pointer-events-none rounded-[22px] border-2 border-accent bg-accent/10 shadow-lg"
-          style={{
-            left: resizeVisual.originLeft,
-            top: resizeVisual.originTop,
-            width: resizeVisual.currentWidth,
-            height: resizeVisual.currentHeight,
-          }}
-        >
-          <div className="absolute bottom-2.5 right-2.5 rounded-full bg-accent px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm">
-            {sizeDisplayLabel(resizeVisual.previewSize, isZh)}
+        <>
+          <div
+            className="fixed z-40 pointer-events-none rounded-[22px] border-2 border-dashed border-accent/70 bg-accent/5 transition-all duration-100"
+            style={{
+              left: resizeVisual.originLeft,
+              top: resizeVisual.originTop,
+              width: resizeVisual.snappedWidth,
+              height: resizeVisual.snappedHeight,
+            }}
+          />
+          <div
+            className="fixed z-50 pointer-events-none rounded-[22px] border-2 border-accent bg-accent/10 shadow-lg"
+            style={{
+              left: resizeVisual.originLeft,
+              top: resizeVisual.originTop,
+              width: resizeVisual.currentWidth,
+              height: resizeVisual.currentHeight,
+            }}
+          >
+            <div className="absolute bottom-2.5 right-2.5 rounded-full bg-accent px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm">
+              {sizeDisplayLabel(resizeVisual.previewSize, isZh)}
+            </div>
           </div>
-        </div>
+        </>
       ) : null}
 
       {/* Dedicated per-widget Settings Page */}

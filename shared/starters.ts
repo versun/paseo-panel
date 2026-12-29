@@ -1,5 +1,6 @@
 import type {
   StarterTemplateId,
+  WidgetAlertRule,
   WidgetDataSource,
   WidgetRecord,
   WidgetSettingField,
@@ -16,6 +17,7 @@ export interface StarterWidgetTemplate {
   size: WidgetSize;
   source: WidgetDataSource;
   settingsSchema?: WidgetSettingField[];
+  alerts?: WidgetAlertRule[];
   refreshIntervalSeconds: number;
   initialState: Record<string, unknown>;
   code: string;
@@ -491,7 +493,24 @@ export function Settings() {
       filter: "all",
       currency: "usd",
       coins: "bitcoin,ethereum,solana,chainlink",
+      alertEnabled: false,
+      alertThresholdPct: 5,
     },
+    alerts: [
+      {
+        id: "price-move-24h",
+        path: "[*].price_change_percentage_24h",
+        itemKeyField: "id",
+        op: "abs_gte",
+        value: 5,
+        valueStateKey: "alertThresholdPct",
+        enabled: true,
+        enabledStateKey: "alertEnabled",
+        title: "Market Pulse · {{item.symbol|upper}}",
+        body: "{{item.name}} moved {{value|signed2}}% in 24h (threshold ±{{threshold}}%)",
+        key: "market-pulse:{{item.id}}:24h",
+      },
+    ],
     source: {
       kind: "http",
       url: "https://api.coingecko.com/api/v3/coins/markets?vs_currency={{state.currency}}&ids={{state.coins}}&order=market_cap_desc&sparkline=true&price_change_percentage=24h",
@@ -499,8 +518,8 @@ export function Settings() {
       format: "json",
       timeoutMs: 12000,
     },
-    code: `import React, { useState } from "react";
-import { Button, Chip, Input, Label, Separator, Skeleton, Tabs } from "@heroui/react";
+    code: `import React, { useEffect, useState } from "react";
+import { Button, Chip, Input, Label, Separator, Skeleton, Switch, Tabs } from "@heroui/react";
 import { ArrowDownRight, ArrowUpRight, RefreshCw } from "lucide-react";
 import { useWidget, WidgetHeader, WidgetSparkline } from "@paseo-panel/ui";
 
@@ -508,6 +527,8 @@ interface MarketState {
   filter?: string;
   currency?: "usd" | "eur" | "cny" | "jpy";
   coins?: string;
+  alertEnabled?: boolean;
+  alertThresholdPct?: number;
 }
 
 const CURRENCY_SYMBOL: Record<string, string> = {
@@ -653,6 +674,30 @@ export function Settings() {
     .filter(Boolean);
 
   const [customCoins, setCustomCoins] = useState(state.coins ?? "bitcoin,ethereum,solana,chainlink");
+  const alertEnabled = state.alertEnabled === true;
+  const rawThreshold = Number(state.alertThresholdPct ?? 5);
+  const alertThresholdPct = Math.max(
+    0.5,
+    Math.min(100, Number.isFinite(rawThreshold) ? rawThreshold : 5),
+  );
+  const [thresholdDraft, setThresholdDraft] = useState(String(alertThresholdPct));
+
+  useEffect(() => {
+    setThresholdDraft(String(alertThresholdPct));
+  }, [alertThresholdPct]);
+
+  const commitThreshold = () => {
+    const parsed = Number(thresholdDraft.trim());
+    if (!Number.isFinite(parsed)) {
+      setThresholdDraft(String(alertThresholdPct));
+      return;
+    }
+    const clamped = Math.max(0.5, Math.min(100, Number(parsed.toFixed(1))));
+    setThresholdDraft(String(clamped));
+    if (clamped !== alertThresholdPct) {
+      setState({ alertThresholdPct: clamped });
+    }
+  };
 
   const toggleCoin = (coinId: string) => {
     const exists = selectedIds.includes(coinId);
@@ -736,6 +781,64 @@ export function Settings() {
         </div>
       </div>
 
+      <Separator />
+
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold text-foreground">
+              {isZh ? "24h 异动后台通知" : "24h Price Move Alert"}
+            </div>
+            <div className="text-[11px] text-muted">
+              {isZh
+                ? "任一关注币种 24h 涨跌幅绝对值达到阈值时发送 Paseo 通知"
+                : "Send a Paseo notification when any tracked asset moves beyond threshold"}
+            </div>
+          </div>
+          <Switch
+            aria-label="24h Price Move Alert"
+            isSelected={alertEnabled}
+            onChange={(v) => setState({ alertEnabled: v })}
+          >
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[3, 5, 10].map((pct) => (
+            <Button
+              key={pct}
+              size="sm"
+              variant={alertThresholdPct === pct ? "primary" : "secondary"}
+              className="h-7 px-2.5 text-xs tabular-nums"
+              onPress={() => setState({ alertThresholdPct: pct })}
+            >
+              ±{pct}%
+            </Button>
+          ))}
+          <Input
+            variant="secondary"
+            type="number"
+            min={0.5}
+            max={100}
+            step={0.5}
+            className="w-20"
+            value={thresholdDraft}
+            onChange={(e) => setThresholdDraft(e.target.value)}
+            onBlur={commitThreshold}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitThreshold();
+              }
+            }}
+          />
+          <span className="text-xs text-muted">%</span>
+        </div>
+      </div>
+
       <div className="flex justify-end">
         <Button size="sm" variant="secondary" isDisabled={isRefreshing} onPress={refresh}>
           <RefreshCw className={\`size-3.5 \${isRefreshing ? "animate-spin" : ""}\`} />
@@ -799,10 +902,17 @@ export default function FocusTimerWidget() {
     setRunning(false);
     if (mode === "focus") {
       setState({ mode: "break", sessions: sessions + 1 });
-      notify(\`Focus session complete! Time for a \${breakMinutes}m break.\`, "success");
+      notify(
+        \`Focus session complete! Time for a \${breakMinutes}m break.\`,
+        "success",
+        { title: "Focus Timer", key: \`focus-timer:focus:\${sessions + 1}\` },
+      );
     } else {
       setState({ mode: "focus" });
-      notify("Break complete! Ready for the next sprint.", "info");
+      notify("Break complete! Ready for the next sprint.", "info", {
+        title: "Focus Timer",
+        key: \`focus-timer:break:\${sessions}\`,
+      });
     }
   }, [running, secondsLeft, mode, sessions, breakMinutes, setState, notify]);
 
@@ -1025,7 +1135,26 @@ export function Settings() {
     board: "main",
     size: "small",
     refreshIntervalSeconds: 30,
-    initialState: { showHost: true, showUptime: true },
+    initialState: {
+      showHost: true,
+      showUptime: true,
+      memAlertEnabled: false,
+      memAlertPct: 90,
+    },
+    alerts: [
+      {
+        id: "memory-high",
+        path: "memUsedPct",
+        op: "gte",
+        value: 90,
+        valueStateKey: "memAlertPct",
+        enabled: true,
+        enabledStateKey: "memAlertEnabled",
+        title: "Host Vitals · High Memory",
+        body: "Memory usage reached {{value}}% ({{data.memUsedGb}}/{{data.memTotalGb}} GB, threshold {{threshold}}%)",
+        key: "host-vitals:memory-high",
+      },
+    ],
     source: {
       kind: "command",
       command:
@@ -1033,14 +1162,16 @@ export function Settings() {
       format: "json",
       timeoutMs: 5000,
     },
-    code: `import React from "react";
-import { Button, Chip, Label, ProgressBar, Skeleton, Switch } from "@heroui/react";
+    code: `import React, { useEffect, useState } from "react";
+import { Button, Chip, Input, Label, ProgressBar, Separator, Skeleton, Switch } from "@heroui/react";
 import { RefreshCw } from "lucide-react";
 import { useWidget, WidgetHeader } from "@paseo-panel/ui";
 
 interface HostVitalsState {
   showHost?: boolean;
   showUptime?: boolean;
+  memAlertEnabled?: boolean;
+  memAlertPct?: number;
 }
 
 export default function HostVitalsWidget() {
@@ -1125,6 +1256,30 @@ export function Settings() {
   const isZh = locale.toLowerCase().startsWith("zh");
   const showHost = state.showHost !== false;
   const showUptime = state.showUptime !== false;
+  const memAlertEnabled = state.memAlertEnabled === true;
+  const rawMemAlertPct = Number(state.memAlertPct ?? 90);
+  const memAlertPct = Math.max(
+    50,
+    Math.min(99, Math.round(Number.isFinite(rawMemAlertPct) ? rawMemAlertPct : 90)),
+  );
+  const [memDraft, setMemDraft] = useState(String(memAlertPct));
+
+  useEffect(() => {
+    setMemDraft(String(memAlertPct));
+  }, [memAlertPct]);
+
+  const commitMemThreshold = () => {
+    const parsed = Number(memDraft.trim());
+    if (!Number.isFinite(parsed)) {
+      setMemDraft(String(memAlertPct));
+      return;
+    }
+    const clamped = Math.max(50, Math.min(99, Math.round(parsed)));
+    setMemDraft(String(clamped));
+    if (clamped !== memAlertPct) {
+      setState({ memAlertPct: clamped });
+    }
+  };
 
   return (
     <div className="flex flex-col gap-3.5">
@@ -1168,6 +1323,63 @@ export function Settings() {
         </Switch>
       </div>
 
+      <Separator />
+
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="text-xs font-semibold text-foreground">
+              {isZh ? "内存过高后台通知" : "High Memory Alert"}
+            </div>
+            <div className="text-[11px] text-muted">
+              {isZh
+                ? "内存占用率达到阈值时发送 Paseo 通知"
+                : "Send a Paseo notification when memory usage reaches threshold"}
+            </div>
+          </div>
+          <Switch
+            aria-label="High Memory Alert"
+            isSelected={memAlertEnabled}
+            onChange={(v) => setState({ memAlertEnabled: v })}
+          >
+            <Switch.Control>
+              <Switch.Thumb />
+            </Switch.Control>
+          </Switch>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[80, 85, 90, 95].map((pct) => (
+            <Button
+              key={pct}
+              size="sm"
+              variant={memAlertPct === pct ? "primary" : "secondary"}
+              className="h-7 px-2.5 text-xs tabular-nums"
+              onPress={() => setState({ memAlertPct: pct })}
+            >
+              {pct}%
+            </Button>
+          ))}
+          <Input
+            variant="secondary"
+            type="number"
+            min={50}
+            max={99}
+            className="w-20"
+            value={memDraft}
+            onChange={(e) => setMemDraft(e.target.value)}
+            onBlur={commitMemThreshold}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitMemThreshold();
+              }
+            }}
+          />
+          <span className="text-xs text-muted">%</span>
+        </div>
+      </div>
+
       <div className="flex justify-end pt-1">
         <Button size="sm" variant="secondary" isDisabled={isRefreshing} onPress={refresh}>
           <RefreshCw className={\`size-3.5 \${isRefreshing ? "animate-spin" : ""}\`} />
@@ -1204,13 +1416,24 @@ export function findUpgradeableStarter(record: WidgetRecord): StarterWidgetTempl
         record.source.url.includes("latitude=35.6762&longitude=139.6503")
         ? tpl
         : undefined;
-    case "market-pulse":
-      return !hasSettings &&
-        record.code.includes("export default function MarketPulseWidget()") &&
+    case "market-pulse": {
+      if (!record.code.includes("export default function MarketPulseWidget()")) {
+        return undefined;
+      }
+      if (
+        !hasSettings &&
         record.source.kind === "http" &&
         record.source.url.includes("vs_currency=usd&ids=bitcoin,ethereum,solana,chainlink")
-        ? tpl
-        : undefined;
+      ) {
+        return tpl;
+      }
+      const isUnmodifiedV2 =
+        hasSettings &&
+        record.code.includes("const POPULAR_COINS =") &&
+        record.code.includes("Refresh Quotes") &&
+        !record.code.includes("alertThresholdPct");
+      return isUnmodifiedV2 ? tpl : undefined;
+    }
     case "focus-timer":
       return !hasSettings &&
         record.code.includes("export default function FocusTimerWidget()") &&
@@ -1229,7 +1452,15 @@ export function findUpgradeableStarter(record: WidgetRecord): StarterWidgetTempl
       if (!hasSettings && !record.code.includes("showUptime")) {
         return tpl;
       }
-      return hasLegacyCommand ? tpl : undefined;
+      if (hasLegacyCommand) {
+        return tpl;
+      }
+      const isUnmodifiedV2 =
+        hasSettings &&
+        record.code.includes("Show Uptime Badge") &&
+        record.code.includes("Sample Now") &&
+        !record.code.includes("memAlertPct");
+      return isUnmodifiedV2 ? tpl : undefined;
     }
     default:
       return undefined;

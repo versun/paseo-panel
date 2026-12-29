@@ -4,7 +4,9 @@ import { z } from "zod";
 export const PanelSettingsSchema = z.object({
   enableAgentTools: z.boolean().default(true),
   injectAgentInstructions: z.boolean().default(true),
+  proactiveSuggestions: z.boolean().default(true),
   enableCommandSources: z.boolean().default(true),
+  enableNotifications: z.boolean().default(true),
   defaultRefreshIntervalSeconds: z.number().int().min(0).max(86400).default(300),
 });
 
